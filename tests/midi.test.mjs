@@ -10,7 +10,7 @@ const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
 assert.equal(new Set(ids).size,ids.length);
 for(const m of script.matchAll(/\$\('([^']+)'\)/g))assert.ok(ids.includes(m[1]),'Missing element '+m[1]);
 const logic=script.slice(script.indexOf('function voiceMessages('),script.indexOf('function startLive('))+script.slice(script.indexOf('function layerPlan('),script.indexOf('function playLayers('))+script.slice(script.indexOf('function arpChoices('),script.indexOf('function liveArp('))+script.slice(script.indexOf('const mode='),script.indexOf('function durationText'))+script.slice(script.indexOf('function notes('),script.indexOf('function normalize('))+script.slice(script.indexOf('function vlq('),script.indexOf("$('midiExport').onclick"));
-const api=new Function('const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));let duration=1000;'+logic+';return {notes,sounding,transform,on,vlq,midiFile,oscAdvance,oscPedal,oscValue,oscAutomation};')();
+const api=new Function('const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));let duration=1000;'+logic+';return {notes,sounding,transform,on,vlq,midiFile,oscAdvance,oscPedal,oscValue,oscAutomation,texturePlan};')();
 const base=[{t:0,d:[144,60,90]},{t:100,d:[176,64,127]},{t:200,d:[128,60,0]},{t:500,d:[176,64,0]}];
 const s={echoCount:0,echoMs:300,echoDecay:50,arpMode:'off',bpm:90,division:4,octaves:1,swing:0,gate:75,arpMix:100,harmony:0,harmonyMix:35,reverb:0,velocity:100,human:0};
 assert.equal(api.notes(base,1000)[0].end,200);
@@ -66,3 +66,22 @@ assert.equal(cancelled,1);
 assert.ok(script.includes('performance.now()+100'),'Short MIDI scheduling horizon');
 assert.ok(script.includes('clearInterval(queueTimer)'),'MIDI scheduler cleanup');
 console.log('Transport : Stop preview, annulation du rendu, Stop master, nettoyage de file MIDI : OK');
+
+const textureSettings={...s,textureDensity:100,traitMask:32};
+const rain=Array.from({length:64},(_,i)=>api.texturePlan(60,80,textureSettings,i)).flat();
+assert.ok(rain.length>10,'Rain texture generates notes');
+assert.ok(rain.every(n=>n.n===84||n.n===72),'Rain follows played pitch classes');
+assert.deepEqual(api.texturePlan(60,80,textureSettings,5),api.texturePlan(60,80,textureSettings,5),'Deterministic texture');
+assert.deepEqual(api.texturePlan(60,80,{...textureSettings,traitMask:0},5),[]);
+for(const bit of [16,32,64,128,256]){
+ const grains=Array.from({length:64},(_,i)=>api.texturePlan(60,80,{...textureSettings,traitMask:bit},i)).flat();
+ assert.ok(grains.length>0,'Texture bit '+bit);
+ assert.ok(grains.every(n=>n.n>=24&&n.n<=100&&n.v>=7&&n.v<=55&&n.delay>=0&&n.gate>0),'Bounded texture notes');
+}
+const phrase=Array.from({length:12},(_,i)=>[{t:i*100,d:[144,60+i%3,80]},{t:i*100+80,d:[128,60+i%3,0]}]).flat();
+const withTexture=api.transform(phrase,{...textureSettings,oscMode:1,oscTime:8,oscCurve:0});
+assert.equal(withTexture.filter(e=>api.on(e)&&e.d[0]===144).length,12,'Original channel preserved');
+assert.ok(withTexture.some(e=>api.on(e)&&e.d[0]===145),'Texture rendered on FX channel');
+assert.ok(withTexture.some(e=>e.t===0&&e.d[0]===177&&e.d[1]===11&&e.d[2]===127),'No-pedal take gets audible preset');
+assert.ok(script.includes('function buildMorphUI('));
+console.log('Morphoses : patines deterministes, limites de notes, original intact et rendu audible : OK');
