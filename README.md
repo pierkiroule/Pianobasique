@@ -18,3 +18,6 @@ La capture est muette côté navigateur (gain zéro, aucune réinjection audio).
 
 ## Tests et déploiement
 node tests/midi.test.mjs ; GitHub Pages via Actions. Test physique Yamaha et Android à effectuer.
+
+## Pédale + oscillateur
+Activer FX live puis Morphing à la pédale centrale (CC66). Appui maintenu : variation progressive du niveau des couches FX sur le canal 2 (CC11), rebond automatique aux extrémités. Relâchement : niveau figé. Nouvel appui : inversion du sens. Durée d'un trajet 2–20 s, courbe linéaire ou progressive. Le piano natif reste audible ; il peut conserver sa fonction sostenuto physique selon ses réglages. La prise conserve les CC66 et l'état initial de l'oscillateur ; la preview FX recalcule l'automation avec les réglages choisis. Le mode FX fixes conserve le fonctionnement précédent. Compatibilité CC11/CC66 à vérifier sur l'instrument.
