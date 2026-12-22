@@ -1,7 +1,7 @@
 name: Test and deploy PianoBasique
 on:
   push:
-    branches: [main, 'experiment/masterlive-pwa']
+    branches: [main, 'work/**', 'experiment/masterlive-pwa']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -20,8 +20,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: node tests/midi.test.mjs && node tests/live.test.mjs && node tests/spatial.test.mjs && node tests/demo.test.mjs && node tests/matter.test.mjs
-      - run: mkdir public && cp index.html matter.js demo-piano.js spatial.js master-live.js live-pcm.js sw.js manifest.webmanifest icon.svg public/ && cp -r demo-samples mechanics public/
+      - run: node tests/macros.test.mjs && node tests/midi.test.mjs && node tests/live.test.mjs && node tests/spatial.test.mjs && node tests/demo.test.mjs && node tests/matter.test.mjs
+      - run: mkdir public && cp index.html macros.js matter.js demo-piano.js spatial.js master-live.js live-pcm.js sw.js manifest.webmanifest icon.svg public/ && cp -r demo-samples mechanics public/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: public

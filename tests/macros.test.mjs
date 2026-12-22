@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const src=readFileSync(new URL('../macros.js',import.meta.url),'utf8');
+const m=await import('data:text/javascript;base64,'+Buffer.from(src).toString('base64'));
+const {MACROS,DEFAULT_MACROS,NEUTRAL_MACROS,normalizeMacros,acousticParams,midiCc,MIDI_CC_RESET,orbVisual,envelope,legacyMacros}=m;
+
+assert.deepEqual(MACROS.map(x=>x.id),['felt','warmth','mechanics','resonance','space','intensity']);
+assert.equal(DEFAULT_MACROS.intensity,100,'Intensité 100 % par défaut');
+assert.equal(NEUTRAL_MACROS.intensity,100);
+for(const x of MACROS)assert.ok(x.name&&x.hint,'Macro documentée : '+x.id);
+
+const n=normalizeMacros({});
+for(const x of MACROS){assert.ok(n[x.id]>=0&&n[x.id]<=1);}
+assert.equal(normalizeMacros({felt:150}).felt,1);
+assert.equal(normalizeMacros({felt:-20}).felt,0);
+assert.equal(normalizeMacros({felt:'abc'}).felt,0);
+assert.equal(normalizeMacros({intensity:0}).intensity,0);
+
+const corners=[0,25,50,75,100];
+let checked=0;
+for(const felt of corners)for(const warmth of corners)for(const mechanics of corners)for(const resonance of corners)for(const space of corners)for(const intensity of [0,100]){
+  const p=acousticParams({felt,warmth,mechanics,resonance,space,intensity});
+  for(const key of ['cutoff','wetCut','lowShelf','presence','air','wet','seconds','room','width','spread','texture','limiter','reverbCC','chorusCC']){
+    assert.ok(Number.isFinite(p[key]),key+' fini');
+  }
+  assert.ok(p.cutoff>=1800&&p.cutoff<=12000,'cutoff borné');
+  assert.ok(p.seconds>=1.1&&p.seconds<=3.6,'IR bornée');
+  assert.ok(p.width>=1&&p.width<=1.6,'largeur bornée');
+  assert.ok(p.wet>=0&&p.wet<=.6,'wet borné');
+  assert.ok(p.lowShelf>=1&&p.lowShelf<=8,'graves bornés');
+  assert.ok(p.reverbCC>=0&&p.reverbCC<=127&&p.chorusCC>=0&&p.chorusCC<=127,'CC bornés');
+  assert.ok(p.matter.attack>=0&&p.matter.attack<=1&&p.matter.release<=1&&p.matter.pedal<=1);
+  checked++;
+}
+assert.ok(checked===corners.length**5*2);
+
+const base=acousticParams({felt:20,warmth:50,mechanics:25,resonance:40,space:50,intensity:100});
+assert.ok(acousticParams({...{felt:90},warmth:50,mechanics:25,resonance:40,space:50,intensity:100}).cutoff<base.cutoff,'Feutre assombrit');
+assert.ok(acousticParams({felt:20,warmth:95,mechanics:25,resonance:40,space:50,intensity:100}).lowShelf>base.lowShelf,'Chaleur arrondit les basses');
+assert.ok(acousticParams({felt:20,warmth:50,mechanics:25,resonance:95,space:50,intensity:100}).seconds>base.seconds,'Résonance prolonge');
+assert.ok(acousticParams({felt:20,warmth:50,mechanics:25,resonance:40,space:95,intensity:100}).width>base.width,'Espace élargit');
+assert.ok(acousticParams({felt:20,warmth:50,mechanics:95,resonance:40,space:50,intensity:100}).matter.attack>base.matter.attack,'Mécaniques présentes');
+assert.ok(acousticParams({felt:20,warmth:50,mechanics:25,resonance:40,space:50,intensity:50}).wet<base.wet,'Intensité module le mélange');
+assert.equal(acousticParams({felt:20,warmth:50,mechanics:25,resonance:40,space:50,intensity:0}).wet,0,'Intensité 0 = piano original');
+
+const cc=midiCc(base);
+for(const msg of cc){
+  assert.equal(msg[0]&240,176,'Contrôleur seulement');
+  assert.equal(msg[0]&15,1,'Canal FX');
+  assert.ok([91,93].includes(msg[1]),'CC réverbération ou chorus');
+  assert.ok(msg[2]>=0&&msg[2]<=127);
+}
+assert.deepEqual(midiCc(base,{91:base.reverbCC,93:base.chorusCC}),[],'Aucun CC redondant');
+for(const msg of MIDI_CC_RESET){assert.equal(msg[0]&240,176);assert.equal(msg[2],0);}
+assert.ok(!cc.some(msg=>(msg[0]&240)===144||(msg[0]&240)===192),'Jamais de note ni de Program Change');
+
+const cold=orbVisual(acousticParams({felt:20,warmth:10,mechanics:25,resonance:40,space:50,intensity:100}),.5,0);
+const warm=orbVisual(acousticParams({felt:20,warmth:95,mechanics:25,resonance:40,space:50,intensity:100}),.5,0);
+assert.ok(warm.hue<cold.hue,'Chaleur réchauffe l’O•°');
+assert.ok(orbVisual(acousticParams({felt:20,warmth:50,mechanics:25,resonance:40,space:50,intensity:100}),1,0).scale>orbVisual(acousticParams({felt:20,warmth:50,mechanics:25,resonance:40,space:50,intensity:20}),1,0).scale);
+assert.ok(orbVisual(acousticParams({felt:95,warmth:50,mechanics:25,resonance:40,space:50,intensity:100}),0,0).blur>orbVisual(acousticParams({felt:0,warmth:50,mechanics:25,resonance:40,space:50,intensity:100}),0,0).blur);
+assert.ok(orbVisual(base,1,0).rings>=1&&orbVisual(base,1,0).rings<=6);
+assert.ok(orbVisual(base,1,0).ticks>=0);
+
+const env=envelope([{t:0,d:[144,60,100]},{t:500,d:[144,64,20]},{t:600,d:[128,60,0]}],1000);
+assert.equal(env.length,21);
+assert.ok(env[0]>.7&&env[0]<=1);
+assert.ok(env[10]<env[0]&&env[10]>0,'Décroissance douce');
+assert.ok(env.every(Number.isFinite));
+
+const legacy=legacyMacros({morphId:0});
+assert.deepEqual(legacy,{felt:0,warmth:0,mechanics:0,resonance:0,space:0,intensity:100});
+const legacy2=legacyMacros({morphId:2});
+for(const x of MACROS)assert.ok(legacy2[x.id]>=0&&legacy2[x.id]<=100);
+assert.equal(legacy2.intensity,100);
+assert.deepEqual(legacyMacros({morphId:99}),legacyMacros({morphId:7}),'Index hors plage borné');
+console.log('Macros : bornes, monotonicité, CC sûrs, O•° et compatibilité des prises : OK');
