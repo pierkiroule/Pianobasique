@@ -41,3 +41,11 @@ Tests logiciels du graphe, du MIDI, des diagnostics et des formats. Le comportem
 - Les effets audio hors ligne sont reconstruits à partir de la capture USB sèche : placement exact de la patine et niveau wet live non reproduits strictement. Toujours vérifier la stéréo et l'anti-larsen sur le clavier physique.
 
 Cache PWA v12. Le bouton de retour au clavier et les déconnexions annulent les événements MIDI différés.
+
+## V13 — retour FX audible et diagnostic
+
+Le retour réverbération/délai a un niveau indépendant (75 % par défaut), aussi utilisé au rendu. L'IR est calibrée en énergie explicitement (normalisation implicite du Convolver désactivée), les faders interviennent avant une protection commune moins écrasante, et l'écho a trois taps finis, sans signal direct ni feedback. Les mécaniques et textures partagent la protection et gardent leurs propres niveaux. La sortie finale est verrouillée à zéro jusqu'au test anti-boucle et coupée instantanément en cas de défaut, y compris pendant une prise.
+
+La confirmation du son de test suspend parfois les messages Web Audio. Avant l'activation, le moteur attend de nouvelles mesures USB au lieu de déclarer les FX actifs alors que le watchdog vient de les couper. Les vumètres Entrée USB et Retour FX indiquent les niveaux calculés dans le navigateur, pas une mesure physique de l'enceinte. La sortie Yamaha est proposée automatiquement si Web Audio sait la sélectionner ; sur Android sans cette API, le routage dépend du système. Un changement de sortie impose un nouveau test.
+
+Cache PWA v13. Test conseillé : préparation audio USB, jouer quelques notes, arrêt du jeu, activer les FX avec Audio Loopback OFF, puis délai 100 %, retour 75 % ; vérifier que les deux vumètres réagissent et écouter les trois répétitions. La puissance perçue et l'anti-larsen restent à confirmer sur le matériel.
