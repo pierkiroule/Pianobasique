@@ -50,56 +50,11 @@ footer{font-size:11px;color:#77857d;line-height:1.5}
   <p id="status" class="status" role="status">Branche le câble USB, puis touche Connecter mon piano.</p>
 </header>
 
-<section class="orb-section">
-  <canvas id="orb" width="560" height="560" aria-hidden="true"></canvas>
-  <p id="orbLabel" class="orb-label">Piano original</p>
-</section>
-
-<section>
-  <div class="macros-head"><h2>Nuances</h2><button id="neutral" class="chip" type="button">Neutre</button></div>
-  <div id="macroList"></div>
-</section>
-
-<details>
-  <summary>Jeu créatif · MIDI &amp; audio</summary>
-  <label for="arp">Arpégiateur MIDI</label>
-  <select id="arp"><option value="off">Désactivé</option><option value="up">Montant</option><option value="down">Descendant</option><option value="updown">Aller-retour</option></select>
-  <label for="bpm">Tempo <span id="bpmValue">80 BPM</span></label>
-  <input id="bpm" type="range" min="45" max="150" value="80">
-  <label for="midiEcho">Écho MIDI après relâchement <span id="midiEchoValue">0 %</span></label>
-  <input id="midiEcho" type="range" min="0" max="100" value="0">
-  <label for="audioDelay">Délai audio · trois répétitions <span id="audioDelayValue">0 %</span></label>
-  <input id="audioDelay" type="range" min="0" max="100" value="0">
-  <label for="reverbRoom">Réverbération convolutive</label>
-  <select id="reverbRoom"><option value="natural">Naturelle · Résonance</option><option value="studio">Studio intime</option><option value="hall">Salle profonde</option></select>
-  <label for="audioFelt">Voile feutré audio <span id="audioFeltValue">0 %</span></label>
-  <input id="audioFelt" type="range" min="0" max="100" value="0">
-  <p class="status" id="creativeHint">MIDI : mode Yamaha. Audio : activer les FX ou effectuer un rendu.</p>
-</details>
-<section class="ambience-section">
-  <div class="macros-head"><h2>Ambiance</h2><button id="ambienceToggle" class="chip" type="button" disabled>Écouter</button></div>
-  <select id="ambienceKind" aria-label="Ambiance sonore" style="width:100%;margin:6px 0 12px">
-    <option value="off">Sans ambiance</option><option value="rain">Pluie douce</option><option value="vinyl">Vinyle feutré</option><option value="custom" disabled>Mon enregistrement</option>
-  </select>
-  <label class="macro" for="ambienceLevel"><span class="macro-name">Présence</span><span class="macro-value" id="ambienceValue">50 %</span>
-    <input id="ambienceLevel" type="range" min="0" max="100" value="50" disabled><small>S’efface naturellement quand tu joues.</small>
-  </label>
-  <input id="ambienceFile" type="file" accept="audio/*,.wav,.mp3,.ogg,.m4a,.flac" hidden>
-  <div class="row"><button id="ambienceImport" type="button">Importer un son</button><button id="ambienceClear" class="chip" type="button" hidden>Retirer l’import</button></div>
-  <p id="ambienceInfo" class="status" role="status">Choisis une ambiance pour accompagner le piano.</p>
-  <label class="status" for="sink">Diffusion audio</label><select id="sink" style="width:100%;margin-top:4px"><option value="">Sortie système</option></select>
-  <button id="chooseSink" type="button" class="chip" hidden>Choisir une sortie</button>
-  <div class="row"><button id="testOutput" class="chip" type="button">Tester la sortie audio</button><span class="status" id="ambienceMeter" style="align-self:center;text-align:right">—</span></div>
-  <meter id="ambienceSignal" min="0" max="1" value="0" style="width:100%" aria-label="Signal ambiance généré"></meter>
-  <p id="audioTestResult" class="status" role="status"></p>
-</section>
-<section class="actions">
+<section class="actions"><h2>1 · Connexion</h2>
   <button id="connect" class="primary" type="button">Connecter mon piano</button>
-  <div class="row"><button id="nativeOff" type="button" hidden>Retour clavier natif</button><button id="usbCapture" type="button" hidden>Capture audio USB</button></div>
-  <button id="demo" type="button">Essayer sans piano</button>
-  <div class="row"><button id="record" class="record" type="button">Enregistrer</button><button id="stop" type="button" disabled>Arrêter</button></div>
-  <div class="row"><button id="listen" type="button" disabled>Écouter</button><button id="export" type="button" disabled>Exporter WAV</button></div>
-  <div class="row chips"><button id="ab" class="chip" type="button" hidden>Original</button><button id="fx" class="chip" type="button" hidden>Activer les FX</button></div>
+  <div class="row"><button id="nativeOff" type="button" hidden>Retour clavier natif</button><button id="usbCapture" type="button" hidden>Connecter / rétablir audio USB</button></div>
+  <button id="demo" type="button">Démo sans piano</button>
+  <div class="row chips"><button id="fx" class="chip" type="button" hidden>Activer les FX</button></div>
   <div id="fxPanel" hidden>
     <label class="macro" for="fxLevel"><span class="macro-name">Niveau réverbération / délai</span><span class="macro-value" id="fxLevelValue">75 %</span><input id="fxLevel" type="range" min="0" max="100" value="75"><small>Retour parallèle · le piano direct reste intact</small></label>
     <div id="fxMeters" style="display:grid;grid-template-columns:1fr 1fr;gap:12px" hidden>
@@ -111,9 +66,57 @@ footer{font-size:11px;color:#77857d;line-height:1.5}
   <p id="hint" class="status" role="status" aria-live="polite"></p>
 </section>
 
+<section class="orb-section">
+  <canvas id="orb" width="560" height="560" aria-hidden="true"></canvas>
+  <p id="orbLabel" class="orb-label">Piano original</p>
+</section>
+
+<section>
+  <div class="macros-head"><h2>2 · Nuances</h2><button id="neutral" class="chip" type="button">Neutre</button></div>
+  <div id="macroList"></div>
+</section>
+
+<details>
+  <summary>Jeu créatif · MIDI &amp; audio</summary>
+  <label for="arp">Arpège en surcouche · octave douce</label>
+  <select id="arp"><option value="off">Désactivé</option><option value="up">Montant</option><option value="down">Descendant</option><option value="updown">Aller-retour</option></select>
+  <label for="bpm">Tempo <span id="bpmValue">80 BPM</span></label>
+  <input id="bpm" type="range" min="45" max="150" value="80">
+  <label for="midiEcho">Écho MIDI après relâchement <span id="midiEchoValue">0 %</span></label>
+  <input id="midiEcho" type="range" min="0" max="100" value="0">
+  <label for="audioDelay">Délai audio · trois répétitions <span id="audioDelayValue">0 %</span></label>
+  <input id="audioDelay" type="range" min="0" max="100" value="0">
+  <label for="reverbRoom">Réverbération convolutive</label>
+  <select id="reverbRoom"><option value="natural">Naturelle · Résonance</option><option value="studio">Studio intime</option><option value="hall">Salle profonde</option></select>
+  <label for="audioFelt">Voile feutré des FX / rendu <span id="audioFeltValue">0 %</span></label>
+  <input id="audioFelt" type="range" min="0" max="100" value="0">
+  <p class="status" id="creativeHint">MIDI : mode Yamaha. Audio : activer les FX ou effectuer un rendu.</p>
+</details>
+<section class="ambience-section">
+  <div class="macros-head"><h2>Ambiance</h2><button id="ambienceToggle" class="chip" type="button" disabled>Écouter</button></div>
+  <select id="ambienceKind" aria-label="Ambiance sonore" style="width:100%;margin:6px 0 12px">
+    <option value="off">Sans ambiance</option><option value="rain">Pluie douce</option><option value="vinyl">Vinyle feutré</option><option value="custom" disabled>Mon enregistrement</option>
+  </select>
+  <label class="macro" for="ambienceLevel"><span class="macro-name">Présence</span><span class="macro-value" id="ambienceValue">50 %</span>
+    <input id="ambienceLevel" type="range" min="0" max="100" value="50" disabled><small>Baisse légèrement pendant le jeu.</small>
+  </label>
+  <input id="ambienceFile" type="file" accept="audio/*,.wav,.mp3,.ogg,.m4a,.flac" hidden>
+  <div class="row"><button id="ambienceImport" type="button">Importer un son</button><button id="ambienceClear" class="chip" type="button" hidden>Retirer l’import</button></div>
+  <p id="ambienceInfo" class="status" role="status">Choisis une ambiance pour accompagner le piano.</p>
+  <label class="status" for="sink">Diffusion audio</label><select id="sink" style="width:100%;margin-top:4px"><option value="">Sortie système</option></select>
+  <button id="chooseSink" type="button" class="chip" hidden>Choisir une sortie</button>
+  <div class="row"><button id="testOutput" class="chip" type="button">Tester la sortie audio</button><span class="status" id="ambienceMeter" style="align-self:center;text-align:right">—</span></div>
+  <meter id="ambienceSignal" min="0" max="1" value="0" style="width:100%" aria-label="Signal ambiance généré"></meter>
+  <p id="audioTestResult" class="status" role="status"></p>
+</section>
+<section class="actions"><h2>3 · Studio</h2>  <div class="row"><button id="record" class="record" type="button">Enregistrer</button><button id="stop" type="button" disabled>Arrêter</button></div>
+  <div class="row"><button id="listen" type="button" disabled>Écouter</button><button id="export" type="button" disabled>Exporter WAV</button></div>
+  <p id="studioState" class="status" role="status">Enregistre une prise, prépare son master, puis exporte.</p>
+</section>
 <section class="take">
   <div class="take-head"><span id="clock">00:00</span><span id="count">0 note</span></div>
   <audio id="player" controls preload="metadata"></audio>
+  <button id="ab" class="chip" type="button" hidden>Original</button>
 </section>
 
 <details id="advanced">
@@ -130,7 +133,7 @@ footer{font-size:11px;color:#77857d;line-height:1.5}
 </details>
 
 <p id="error" role="alert"></p>
-<footer>V16 · Tout reste local. Le son vient du piano physique. En mode Yamaha, voix et feutre sont pilotés par MIDI. Aucun VSTi en jeu live. <a href="./mechanics/SOURCES.md">Crédits des mécaniques</a>.</footer>
+<footer>V17 · Tout reste local. Le son vient du piano physique. En mode Yamaha, voix et feutre sont pilotés par MIDI. Aucun VSTi en jeu live. <a href="./mechanics/SOURCES.md">Crédits des mécaniques</a>.</footer>
 </main>
 <script type="module">
 import {MasterLive,TextureLive,makeImpulse,resumeAudio} from './master-live.js';
@@ -153,7 +156,7 @@ let preview=null,previewDry=null,previewPCM=null;
 let captureCache=null,takeIsDemo=false,captureCancel=null,operation=null,operationSeq=0;
 let livePCM=false,pcmGeneration=0,finishingPCM=false,openingUSB=false;
 let testingOutput=false,sinkUserSelected=false,showDry=false,ambience=null,ambienceLevel=.50,textureLoad=0,ambienceKind='off',ambienceEnabled=false,customBuffer=null,customName='',ambienceLoading=false,ambienceNotice='',captureQuality=null;
-let env=null, takeNative=null, connecting=false, pcmFinishTask=null;
+let env=null, takeNative=null, connecting=false, pcmFinishTask=null,filePicker=false,deviceTimer=0;
 const native=new YamahaLive();
 const creative=new CreativeMidi((d,generated)=>{
   if(!native.active)return;
@@ -211,12 +214,12 @@ function selectAmbience(kind){
   }
   ambienceKind=kind;$('ambienceKind').value=kind;ambienceNotice='';syncTextures();
 }
-function ambienceAudible(){return ambienceEnabled&&!!ambience&&(!!acoustic.ambientSource||!!textures.loop);}
+function ambienceAudible(){return ambienceEnabled&&!!ambience&&((!!acoustic.ambientSource&&acoustic.c?.state==='running')||(!!textures.loop&&textures.c?.state==='running'));}
 async function ensureAmbienceRoute(){
   if(!ambienceEnabled||!ambience)return;
   syncTextures();
-  if(acoustic.active){if(textures.active||textures.opening)await textures.close();acoustic.resumeAmbience();return;}
-  if(textures.active)return;
+  if(acoustic.active){if(textures.active||textures.opening)await textures.close();await resumeAudio(acoustic.c);acoustic.resumeAmbience();return;}
+  if(textures.active){await resumeAudio(textures.c);textures.startLoop();return;}
   $('player').pause();
   await textures.open($('sink').value);
 }
@@ -235,7 +238,8 @@ $('ambienceToggle').onclick=async()=>{
   if(ambienceAudible()){ambienceEnabled=false;syncTextures();if(textures.active)await textures.close();stale();saveSoon();return;}
   if(ambienceKind!=='off')await applyAmbience(ambienceKind);
 };
-$('ambienceImport').onclick=()=>{$('ambienceFile').value='';$('ambienceFile').click();};
+$('ambienceImport').onclick=()=>{filePicker=true;$('ambienceFile').value='';$('ambienceFile').click();};
+$('ambienceFile').addEventListener('cancel',()=>{filePicker=false;});
 $('testOutput').onclick=async()=>{
   if(testingOutput||rec||busy||openingUSB||acoustic.scanning||textures.opening)return;
   testingOutput=true;update();const keep=ambienceEnabled&&!!ambience;
@@ -251,10 +255,20 @@ $('testOutput').onclick=async()=>{
   finally{if(!keep)await textures.close();testingOutput=false;update();}
 };
 async function decodeAmbience(blob){
-  if(blob.size>30*1024*1024)throw Error('Choisis un fichier de moins de 30 Mo.');
+  if(blob.size>50*1024*1024)throw Error('Choisis un fichier de moins de 50 Mo.');
   const c=new OfflineAudioContext(2,1,44100),b=await c.decodeAudioData(await blob.arrayBuffer());
-  if(b.duration>90||b.duration<.25)throw Error('Choisis un son de 0,25 à 90 secondes.');
-  return makeLoop(c,b);
+  if(b.duration<.25)throw Error('Choisis un son de 0,25 seconde ou plus.');
+  // Cap the working loop to 90 s without rejecting longer recordings.
+  const ch=Math.min(2,b.numberOfChannels),block=Math.round(b.sampleRate*.1);
+  let start=0;
+  outer:for(;start+block<b.length;start+=block){
+    for(let i=0;i<ch;i++){const a=b.getChannelData(i);for(let j=start;j<start+block;j+=8)if(Math.abs(a[j])>.001)break outer;}
+  }
+  start=Math.max(0,start-block);
+  const length=Math.min(b.length-start,90*b.sampleRate);
+  const clipped=start||length<b.length?c.createBuffer(ch,length,b.sampleRate):b;
+  if(clipped!==b)for(let i=0;i<ch;i++)clipped.getChannelData(i).set(b.getChannelData(i).subarray(start,start+length));
+  return makeLoop(c,clipped,.14);
 }
 async function storeCustom(value){
   const d=await db();
@@ -265,7 +279,7 @@ async function storeCustom(value){
   });}finally{d.close();}
 }
 $('ambienceFile').onchange=async()=>{
-  const f=$('ambienceFile').files[0],gen=++textureLoad;
+  filePicker=false;const f=$('ambienceFile').files[0],gen=++textureLoad;
   if(!f)return;
   ambienceLoading=true;ambienceNotice='Préparation du son…';update();
   try{
@@ -275,8 +289,10 @@ $('ambienceFile').onchange=async()=>{
     $('ambienceKind').querySelector('[value="custom"]').disabled=false;
     $('ambienceKind').querySelector('[value="custom"]').textContent='Mon son · '+customName;
     selectAmbience('custom');
-    try{await storeCustom({blob:f,name:f.name});}catch{ambienceNotice='Import disponible pour cette session seulement.';}
-    stale();saveSoon();await ensureAmbienceRoute();
+    if(ambienceLevel<.35){ambienceLevel=.50;$('ambienceLevel').value=50;syncTextures();}
+    stale();saveSoon();
+    try{await ensureAmbienceRoute();if(ambienceAudible())ambienceNotice='';}catch(e){ambienceNotice=customName+' · prêt. Touche Écouter pour autoriser le son.'; }
+    try{await storeCustom({blob:f,name:f.name});}catch{ambienceNotice+=' · import conservé pour cette session seulement.';}
   }catch(e){ambienceNotice=e.message;error(e);}
   finally{ambienceLoading=false;update();}
 };
@@ -462,7 +478,7 @@ $('connect').onclick=async()=>{
   finally{connecting=false;update();}
 };
 $('nativeOff').onclick=()=>{if(rec)stopRecord();const ok=stopNative();void shutdownAcoustic();if(ok)$('hint').textContent='Local Control ON envoyé. Clavier autonome.';update();};
-$('usbCapture').onclick=async()=>{try{if(native.active&&!acoustic.active)await openAudio(true);}catch(e){error(e);}};
+$('usbCapture').onclick=async()=>{try{if(native.active&&!acoustic.active)await openAudio(true);else if(acoustic.active){if(acoustic.stream?.getAudioTracks()[0]?.muted){await shutdownAcoustic();await openAudio(true);}else{await resumeAudio(acoustic.c);acoustic.resumeAmbience();update();}}}catch(e){error(e);}};
 for(const id of ['nativeMode','nativeVoice','nativeSource','nativeChannel'])$(id).onchange=()=>{
   stopNative();void shutdownAcoustic('Configuration modifiée. Reconnecte le piano.');update();
 };
@@ -475,9 +491,11 @@ async function openAudio(captureOnly=false){
     await resumeAudio(context);
     if(textures.active||textures.opening)await textures.close();
     if(!navigator.mediaDevices?.getUserMedia)throw Error('Audio USB indisponible sur ce navigateur.');
-    const permission=await navigator.mediaDevices.getUserMedia({audio:true});
-    permission.getTracks().forEach(t=>t.stop());
-    const devices=await navigator.mediaDevices.enumerateDevices();
+    let devices=await navigator.mediaDevices.enumerateDevices();
+    if(!devices.some(d=>d.kind==='audioinput'&&d.deviceId&&(d.deviceId===$('usbIn').value||/yamaha|clavinova|clp|piano|usb/i.test(d.label)))){
+      const permission=await navigator.mediaDevices.getUserMedia({audio:true});
+      try{devices=await navigator.mediaDevices.enumerateDevices();}finally{permission.getTracks().forEach(t=>t.stop());}
+    }
     const inputs=devices.filter(d=>d.kind==='audioinput'&&d.deviceId&&d.deviceId!=='default'&&d.deviceId!=='communications');
     const previousUSB=$('usbIn').value;
     $('usbIn').replaceChildren(new Option('Choisir une entrée',''));
@@ -544,15 +562,14 @@ $('sink').onchange=async()=>{sinkUserSelected=true;await shutdownAcoustic('Sorti
 $('record').onclick=()=>{
   if(take.length&&!confirm('Remplacer la prise précédente ? Exporte-la avant si nécessaire.'))return;
   clearError();stale();captureCache=null;captureQuality=null;takeIsDemo=false;takeNative=native.active?nativeConfig():null;take=[];duration=0;
-  started=performance.now();rec=true;pcmGeneration++;livePCM=!textures.active&&!acoustic.ambientSource&&acoustic.startRecording();
-  if((textures.active||acoustic.ambientSource)&&acoustic.active)$('hint').textContent='Prise MIDI · ambiance audible, audio reconstruit au rendu pour éviter un doublon.';
+  started=performance.now();rec=true;pcmGeneration++;livePCM=!textures.active&&(!acoustic.ambientSource||acoustic.verified)&&acoustic.startRecording();
+  if(!livePCM)$('hint').textContent='Prise MIDI · le son Yamaha sera capturé à la préparation du master.';else $('hint').textContent='Prise audio USB + MIDI · capture du jeu réel.';
   update();
 };
 function stopRecord(){
   if(!rec)return;
   duration=Math.max(duration,performance.now()-started);
   rec=false;
-  if(native.active)try{creative.reset();}catch{}
   const open=new Map(),pedals=new Set();
   for(const e of take){
     const k=channel(e)*128+e.d[1];
@@ -636,7 +653,9 @@ async function renderPreview(op){
   captureQuality=stereoStats(dry);
   if(captureQuality.state==='silence')throw Error('Capture silencieuse. Vérifie la source USB.');
   const hasAmbience=ambienceEnabled&&!!ambience&&ambienceLevel>0;
-  const mixed=(params.intensity>0||hasAmbience)?await demoAcoustics(dry,events,{space:'natural',params:renderParams(),impulse:makeImpulse,offset,matter:materialRenderer,ambience:ambienceEnabled?ambience:null,ambienceLevel}):dry;
+  // Preserve the actual captured stereo and dynamics. Stage a copy only, so A/B stays true.
+  const source=(params.intensity>0||hasAmbience)?stagePiano(dry):dry;
+  const mixed=(params.intensity>0||hasAmbience)?await demoAcoustics(source,events,{space:'natural',params:renderParams(),impulse:makeImpulse,offset,matter:materialRenderer,ambience:ambienceEnabled?ambience:null,ambienceLevel}):dry;
   if(op.cancelled)return;
   const processed=(params.intensity>0||hasAmbience)?await mastering(mixed):dry;
   if(op.cancelled)return;
@@ -714,12 +733,18 @@ function normalize(b,peakTarget,maxGain=3,rmsTarget=Infinity){
   }
   return b;
 }
+function stagePiano(b){
+  const c=new OfflineAudioContext(2,1,b.sampleRate),staged=c.createBuffer(2,b.length,b.sampleRate);
+  for(let ch=0;ch<2;ch++)staged.getChannelData(ch).set(b.getChannelData(Math.min(ch,b.numberOfChannels-1)));
+  // Headroom for the ambience and room. One common gain preserves L/R balance and dynamics.
+  return normalize(staged,.72,8,.13);
+}
 async function mastering(b){
-  const c=new OfflineAudioContext(2,b.length,b.sampleRate),src=c.createBufferSource(),hp=c.createBiquadFilter(),comp=c.createDynamicsCompressor();
-  src.buffer=b;hp.type='highpass';hp.frequency.value=25;hp.Q.value=.707;
-  comp.threshold.value=-16;comp.knee.value=20;comp.ratio.value=1.35;comp.attack.value=.035;comp.release.value=.25;
-  src.connect(hp).connect(comp).connect(c.destination);src.start();
-  return normalize(await c.startRendering(),.84,3);
+  const c=new OfflineAudioContext(2,b.length,b.sampleRate),src=c.createBufferSource(),hp=c.createBiquadFilter();
+  src.buffer=b;hp.type='highpass';hp.frequency.value=18;hp.Q.value=.707;
+  // No broadband compression or artificial stereo: linear stereo gain and generous headroom.
+  src.connect(hp).connect(c.destination);src.start();
+  return normalize(await c.startRendering(),.94,4,.16);
 }
 function wav(b){
   const bytes=new ArrayBuffer(44+b.length*6),v=new DataView(bytes);
@@ -846,6 +871,7 @@ async function capturePiano(events){
       queueTimer=setInterval(queue,25);queue();
       const progress=()=>{
         $('hint').textContent='Rendu piano · '+durationText(Math.max(0,performance.now()-base))+' / '+durationText(total)+' · ne pas jouer.';
+        $('studioState').textContent=$('hint').textContent;
         if(out.state!=='connected')no(Error('Piano MIDI déconnecté.'));
       };
       progress();watch=setInterval(progress,250);
@@ -877,7 +903,7 @@ async function finishLivePCM(g){
     if(!b||g!==pcmGeneration)throw Error('Capture PCM indisponible.');
     captureCache={buffer:b,offset:0};captureQuality=stereoStats(b);
     $('hint').textContent='Capture live · '+b.sampleRate+' Hz · '+qualityLabel(captureQuality)+' · touche Écouter.';
-  }catch(e){error(e);}
+  }catch(e){$('hint').textContent='Capture USB interrompue. Prise MIDI conservée ; prépare le master pour recapturer.';}
   finally{finishingPCM=false;update();}
 }
 
@@ -894,7 +920,9 @@ async function outputs(){
   $('sink').replaceChildren(new Option('Sortie système',''));
   for(const d of devices.filter(d=>d.kind==='audiooutput'&&d.deviceId&&d.deviceId!=='default'&&d.deviceId!=='communications'))$('sink').add(new Option(d.label||'Sortie '+$('sink').length,d.deviceId));
   const options=[...$('sink').options];
-  if(prev&&acoustic.active&&!options.some(o=>o.value===prev)){await shutdownAcoustic('Sortie USB disparue. Retour coupé.');}
+  if(prev&&(acoustic.active||acoustic.opening||textures.active||textures.opening)&&!options.some(o=>o.value===prev)){
+    $('sink').add(new Option('Sortie USB sélectionnée · à vérifier',prev));$('sink').value=prev;return;
+  }
   if((prev||acoustic.active||acoustic.opening||textures.active||textures.opening||sinkUserSelected)&&options.some(o=>o.value===prev))$('sink').value=prev;
   else if(!sinkUserSelected&&!acoustic.active&&!acoustic.opening&&!textures.active&&!textures.opening){
     const named=options.filter(o=>/yamaha|clavinova|clp|piano/i.test(o.textContent));
@@ -932,8 +960,9 @@ function update(){
   $('connect').disabled=ambienceLoading||busy||rec||openingUSB||finishingPCM||acoustic.scanning||native.active||connecting||testingOutput||textures.opening;
   $('nativeOff').hidden=!native.active&&!native.needsLocalOn;
   $('nativeOff').disabled=busy||openingUSB||finishingPCM;
-  $('usbCapture').hidden=!native.active||acoustic.active;
-  $('usbCapture').disabled=ambienceLoading||busy||rec||openingUSB||finishingPCM||testingOutput||textures.opening;
+  $('usbCapture').hidden=!native.active;
+  $('usbCapture').textContent=acoustic.active?(acoustic.c?.state==='running'&&!acoustic.stream?.getAudioTracks()[0]?.muted?'Audio USB connecté':'Rétablir audio USB'):'Connecter audio USB';
+  $('usbCapture').disabled=(acoustic.active&&acoustic.c?.state==='running'&&!acoustic.stream?.getAudioTracks()[0]?.muted)||ambienceLoading||busy||rec||openingUSB||finishingPCM||testingOutput||textures.opening;
   for(const id of ['nativeMode','nativeVoice','nativeSource','nativeChannel','midiIn','midiOut','neutral'])$(id).disabled=rec||busy||openingUSB||finishingPCM||connecting;
   $('nativeVoice').disabled||=native.active;
   $('nativeSource').disabled||=native.active;
@@ -943,7 +972,9 @@ function update(){
   $('stop').disabled=!rec;
   const blocked=ambienceLoading||rec||busy||openingUSB||finishingPCM||connecting||acoustic.scanning||testingOutput||textures.opening;
   $('listen').disabled=blocked||!hasTake;
-  $('export').disabled=blocked||!(hasTake||preview);
+  $('listen').textContent=preview?'Écouter le master':'Préparer le master';
+  $('export').disabled=blocked||!preview;
+  $('studioState').textContent=rec?(livePCM?'Enregistrement audio USB + MIDI':'Enregistrement MIDI') :busy?($('hint').textContent||'Préparation en cours…'):finishingPCM?'Capture de la fin des résonances…':preview?'Master prêt · écoute puis exporte le WAV 24 bits.':hasTake?(captureCache?'Prise audio prête · prépare le master.':'Prise MIDI prête · préparation = relecture USB du Yamaha.'):'Enregistre une prise, prépare son master, puis exporte.';
   $('midiExport').disabled=!take.length||rec||busy;
   for(const m of MACROS)$(m.id).disabled=busy||rec;
   $('ab').hidden=!(preview&&previewDry);
@@ -974,7 +1005,7 @@ function update(){
   const count=take.filter(on).length;
   $('count').textContent=count+' note'+(count>1?'s':'');
   $('status').textContent=native.active?'Yamaha live · '+(native.voice==='cfx'?'CFX Grand':'Bösendorfer')+(acoustic.active?(acoustic.enabled?' · USB + FX':' · capture USB'):' · MIDI seul'):native.needsLocalOn?'Local Control à rétablir':acoustic.active?(acoustic.enabled?'Piano connecté · effets actifs':'Piano connecté · audio prêt'):input?'MIDI connecté · audio à connecter':'Branche le câble USB, puis touche Connecter mon piano.';
-  for(const m of MACROS)$(m.id+'H').textContent=native.active&&!['felt','touch','intensity'].includes(m.id)?m.hint+' · FX / rendu':m.hint;
+  for(const m of MACROS)$(m.id+'H').textContent=native.active&&!['felt','touch','intensity'].includes(m.id)?m.hint+(acoustic.enabled?' · retour FX actif':' · rendu seulement (FX coupés)'):m.hint;
   paintMacros();paintOrbLabel();orbDirty=true;kickOrb();
 }
 
@@ -1031,8 +1062,11 @@ function saveSoon(){clearTimeout(saveTimer);saveTimer=setTimeout(()=>{if(!rec)vo
 // ---------- cycle de vie ----------
 // Les événements devicechange peuvent aussi provenir des permissions ou de l'ouverture USB.
 // MasterLive surveille la piste audio elle-même ; ne pas interrompre une capture saine.
-navigator.mediaDevices?.addEventListener('devicechange',()=>{if(!openingUSB&&!rec&&!busy&&!finishingPCM)void outputs().then(update).catch(()=>{});});
-document.addEventListener('visibilitychange',()=>{if(document.hidden){if(rec)stopRecord();stopNative();void shutdownAcoustic('Application masquée. Clavier restauré si USB disponible.');}});
+navigator.mediaDevices?.addEventListener('devicechange',()=>{clearTimeout(deviceTimer);deviceTimer=setTimeout(()=>{if(!openingUSB&&!rec&&!busy&&!finishingPCM)void outputs().then(update).catch(()=>{});},700);});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){if(filePicker||ambienceLoading||openingUSB||connecting)return;if(rec)stopRecord();stopNative();void shutdownAcoustic('Application masquée. Clavier restauré si USB disponible.');}
+  else if(filePicker)setTimeout(()=>{filePicker=false;},1200);
+});
 window.addEventListener('pagehide',()=>{
   stopNative();void shutdownAcoustic();
   if(operation)operation.cancelled=true;
