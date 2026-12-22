@@ -1,5 +1,5 @@
 // Original pre-rendered synthetic piano samples. Demo only; no MIDI or USB access.
-import {wetSpace, virtualMics, adaptiveWet} from './spatial.js';
+import {wetSpace, virtualMics, adaptiveWet, ambienceGain} from './spatial.js';
 export const ANCHORS = [24, 36, 48, 60, 72, 84, 96, 108];
 
 export function sampleFor(note) {
@@ -64,7 +64,7 @@ export async function renderDemo(notes, events, params = {}) {
 }
 
 // Same principle as the live path: dry anchor, independently modulated wet-only bus.
-export async function demoAcoustics(buffer, events, {space = 'natural', params, impulse, offset = 0, matter = null} = {}) {
+export async function demoAcoustics(buffer, events, {space = 'natural', params, impulse, offset = 0, matter = null, ambience = null, ambienceLevel = 0} = {}) {
   const p = params;
   const c = new OfflineAudioContext(2, buffer.length + Math.ceil(buffer.sampleRate * (p.seconds + .25)), buffer.sampleRate);
   const s = c.createBufferSource();
@@ -86,6 +86,12 @@ export async function demoAcoustics(buffer, events, {space = 'natural', params, 
   wetSpace(c, verb, mics.input, space);
   mics.output.connect(wet).connect(mix);
   const times = events.filter(e => (e.d[0] & 240) === 144 && e.d[2] > 0).map(e => e.t / 1000 + offset).sort((a, b) => a - b);
+  let ambientGain=null;
+  if(ambience&&ambienceLevel>0){
+    const src=c.createBufferSource(),hp=c.createBiquadFilter();ambientGain=c.createGain();
+    src.buffer=ambience;src.loop=true;hp.type='highpass';hp.frequency.value=85;
+    ambientGain.gain.value=0;src.connect(hp).connect(ambientGain).connect(mix);src.start();
+  }
   let left = 0, right = 0;
   wet.gain.value = p.wet;
   for (let t = 0; t < buffer.duration; t += .2) {
@@ -93,12 +99,13 @@ export async function demoAcoustics(buffer, events, {space = 'natural', params, 
     while (left < right && times[left] < t - 1.8) left++;
     const density = right - left;
     wet.gain.setTargetAtTime(adaptiveWet(p.wet, density), t, .25);
+    ambientGain?.gain.setTargetAtTime(ambienceGain(ambienceLevel*p.intensity,density),t,.25);
     lp.frequency.setTargetAtTime(p.wetCut - Math.min(p.wetCut * .35, density * 110), t, .3);
   }
-  const comp = c.createDynamicsCompressor();
-  comp.threshold.value = p.limiter; comp.knee.value = 18; comp.ratio.value = 2.2; comp.attack.value = .025; comp.release.value = .25;
-  mix.connect(comp).connect(c.destination);
+  if(ambientGain){ambientGain.gain.setTargetAtTime(0,buffer.duration,.18);}
+  mix.connect(c.destination);
   if (matter) await matter(c, mix, events, p, offset);
   s.start();
   return c.startRendering();
 }
+
