@@ -1,14 +1,15 @@
-// Six macros -> one coherent acoustic state. Audio only: no voice change, no extra instrument.
+// Seven macros -> one coherent acoustic state. Audio only: no voice change, no extra instrument.
 export const MACROS = [
   {id: 'felt', name: 'Feutre', hint: 'Attaque douce, aigus adoucis'},
+  {id: 'touch', name: 'Toucher', hint: 'Adoucit la vélocité en fonction du Feutre · Yamaha'},
   {id: 'warmth', name: 'Chaleur', hint: 'Basses rondes, harmoniques riches'},
   {id: 'mechanics', name: 'Mécaniques', hint: 'Relâchements et pédale réels · niveau discret'},
   {id: 'resonance', name: 'Résonance', hint: 'Vibrations prolongées'},
-  {id: 'space', name: 'Espace', hint: 'Micros virtuels, largeur, profondeur'},
+  {id: 'space', name: 'Relief stéréo', hint: 'Largeur naturelle des réflexions, sans déphasage artificiel'},
   {id: 'intensity', name: 'Intensité', hint: 'Original / augmentation acoustique'}
 ];
-export const DEFAULT_MACROS = {felt: 50, warmth: 50, mechanics: 0, resonance: 40, space: 50, intensity: 100};
-export const NEUTRAL_MACROS = {felt: 0, warmth: 0, mechanics: 0, resonance: 0, space: 0, intensity: 100};
+export const DEFAULT_MACROS = {felt: 50, touch: 35, warmth: 50, mechanics: 0, resonance: 40, space: 50, intensity: 100};
+export const NEUTRAL_MACROS = {felt: 0, touch: 0, warmth: 0, mechanics: 0, resonance: 0, space: 0, intensity: 100};
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const unit = v => {
@@ -38,7 +39,7 @@ export function acousticParams(values = {}) {
     wet: (0.10 + 0.30 * r + 0.10 * s) * i,
     seconds: 1.1 + 2.0 * r + 0.4 * s,
     room: 0.45 + 0.55 * r,
-    width: 1 + 0.55 * s,
+    width: 1 + .25 * s,
     spread: 16 + 44 * s,
     matter: {release: .12 * m * i, pedal: .09 * m * i},
     limiter: -18 - 2 * i,
@@ -111,7 +112,7 @@ export function yamahaVoice(voice = 'bosendorfer', ch = 0) {
 }
 export function nativeSettings(params) {
   const f = clamp(params.macros.felt * params.intensity, 0, 1);
-  return {felt:f, brightness:Math.round(64-48*f), soft:f>=.6?127:0};
+  return {felt:f, softness:params.macros.touch??.35, brightness:Math.round(64-48*f), soft:f>=.6?127:0};
 }
 export function nativeVelocity(v, felt, softness = .35) {
   const f=clamp(felt,0,1)*clamp(softness,0,1);
@@ -122,7 +123,7 @@ export function nativePerformance(events, config) {
   return events.flatMap(e=>{
     const d=e.d,t=d[0]&240;
     if((d[0]&15)!==source)return [];
-    if(t===144&&d[2]>0)return [{t:e.t,d:[144|ch,d[1],nativeVelocity(d[2],state.felt)]}];
+    if(t===144&&d[2]>0)return [{t:e.t,d:[144|ch,d[1],nativeVelocity(d[2],state.felt,state.softness)]}];
     if(t===128||(t===144&&!d[2]))return [{t:e.t,d:[128|ch,d[1],0]}];
     if(t===176&&[64,66,67].includes(d[1]))return [{t:e.t,d:[176|ch,d[1],d[1]===67?Math.max(d[2],state.soft):d[2]]}];
     return [];
@@ -165,7 +166,7 @@ export class YamahaLive {
     const t=d[0]&240,key=d.join(','),when=this.echo.get(key);
     if(when!==undefined&&this.now()-when<4){this.echo.delete(key);return false;}
     if(t===144&&d[2]>0){
-      this.send([144|this.channel,d[1],nativeVelocity(d[2],this.state.felt)],true);this.notes.add(d[1]);return true;
+      this.send([144|this.channel,d[1],nativeVelocity(d[2],this.state.felt,this.state.softness)],true);this.notes.add(d[1]);return true;
     }
     if(t===128||(t===144&&!d[2])){
       if(this.notes.delete(d[1]))this.send([128|this.channel,d[1],0],true);

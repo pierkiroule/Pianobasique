@@ -12,6 +12,11 @@ a.setParams({wet:.3,wetCut:5000,lowShelf:4,air:-2,seconds:2.6,intensity:1,width:
 assert.equal(a.params.wet,.3,'Paramètres acoustiques mémorisés');
 a.mute();
 assert.equal(a.enabled,false);
+a.enabled=true;a.verified=true;a.recording=true;a.stats=[];a.signal=0;
+a.message({stats:{peak:.95,rms:.2,channels:2,diff:.2}});
+assert.equal(a.enabled,false,'Retour coupé à niveau dangereux');
+assert.equal(a.captureInvalid,true,'PCM potentiellement contaminé rejeté');
+assert.equal(a.verified,false);
 
 const c={sampleRate:1000,createBuffer:(ch,n)=>{const chans=Array.from({length:ch},()=>new Float32Array(n));return {getChannelData:i=>chans[i]};}};
 const b=makeImpulse(c,2);
@@ -47,3 +52,4 @@ assert.equal(messages[0].r[0],r[0]);
 assert.equal(messages[1].done,true);
 assert.ok(messages[0].l!==l,'Tampon de capture copié, pas partagé');
 console.log('MasterLive : verrou anti-boucle, wet-only, micros virtuels, IR et capture PCM : OK');
+
