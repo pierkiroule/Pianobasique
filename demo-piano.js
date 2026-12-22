@@ -1,5 +1,5 @@
 // Original pre-rendered synthetic piano samples. Demo only; no MIDI or USB access.
-import {wetSpace, virtualMics, fxLevels, ambienceGain, delayTaps, vinylGrain, vinylTick, vinylTimes} from './spatial.js';
+import {wetSpace, virtualMics, fxLevels, ambienceGain, ambienceBus, ambienceLoop, delayTaps} from './spatial.js';
 export const ANCHORS = [24, 36, 48, 60, 72, 84, 96, 108];
 
 export function sampleFor(note) {
@@ -77,7 +77,8 @@ export async function demoAcoustics(buffer, events, {space = 'natural', params, 
   bass.type = 'lowshelf'; bass.frequency.value = 180; bass.gain.value = p.lowShelf;
   eq.type = 'peaking'; eq.frequency.value = 260; eq.Q.value = .8; eq.gain.value = p.presence;
   air.type = 'highshelf'; air.frequency.value = 3500; air.gain.value = p.air;
-  s.connect(dry).connect(dryCut).connect(bass).connect(eq).connect(attackEQ).connect(air).connect(mix);
+  if(p.intensity===0)s.connect(mix);
+  else s.connect(dry).connect(dryCut).connect(bass).connect(eq).connect(attackEQ).connect(air).connect(mix);
   const hp = c.createBiquadFilter(), lp = c.createBiquadFilter(), verb = c.createConvolver();
   const mics = virtualMics(c, p), wet = c.createGain();
   hp.type = 'highpass'; hp.frequency.value = 100;
@@ -90,9 +91,7 @@ export async function demoAcoustics(buffer, events, {space = 'natural', params, 
   const times = events.filter(e => (e.d[0] & 240) === 144 && e.d[2] > 0).map(e => e.t / 1000 + offset).sort((a, b) => a - b);
   let ambientGain=null;
   if(ambience&&ambienceLevel>0){
-    const src=c.createBufferSource(),hp=c.createBiquadFilter();ambientGain=c.createGain();
-    src.buffer=ambience;src.loop=true;hp.type='highpass';hp.frequency.value=85;
-    ambientGain.gain.value=0;src.connect(hp).connect(ambientGain).connect(mix);src.start();
+    ambientGain=ambienceBus(c,mix);ambienceLoop(c,ambience,ambientGain,0);
   }
   let left = 0, right = 0;
   wet.gain.value = fxLevels(p).wet;
@@ -101,13 +100,17 @@ export async function demoAcoustics(buffer, events, {space = 'natural', params, 
     while (left < right && times[left] < t - 1.8) left++;
     const density = right - left;
     wet.gain.setTargetAtTime(fxLevels(p,density).wet, t, .25);
-    ambientGain?.gain.setTargetAtTime(ambienceGain(ambienceLevel*p.intensity,density),t,.25);
+    if(ambientGain){
+      // Match the live ducking, measured on the dry piano only.
+      const from=Math.floor(t*buffer.sampleRate),to=Math.min(buffer.length,from+Math.floor(.2*buffer.sampleRate));
+      let sum=0,count=0;
+      for(let ch=0;ch<buffer.numberOfChannels;ch++){const a=buffer.getChannelData(ch);for(let j=from;j<to;j+=16){sum+=a[j]*a[j];count++;}}
+      ambientGain.gain.setTargetAtTime(ambienceGain(ambienceLevel,density,Math.sqrt(sum/Math.max(1,count))),t,.12);
+    }
     lp.frequency.setTargetAtTime(p.wetCut - Math.min(p.wetCut * .35, density * 110), t, .3);
   }
   if(ambientGain){ambientGain.gain.setTargetAtTime(0,buffer.duration,.18);}
   if(p.delayMix>0){const gain=c.createGain();gain.gain.value=fxLevels(p).delay;delayTaps(c,s,gain,p.delayTime);gain.connect(mix);}
-  if(p.vinyl>0){const grain=vinylGrain(c),g=c.createGain();g.gain.value=1;g.connect(mix);
-    for(const t of vinylTimes(buffer.duration)){const density=times.filter(n=>n<=t&&n>t-1.8).length;vinylTick(c,grain,g,t,p.vinyl*p.intensity/(1+density*.12));}}
   mix.connect(c.destination);
   if (matter) await matter(c, mix, events, p, offset);
   s.start();
