@@ -1,5 +1,5 @@
 import {PianoMatter} from './matter.js';
-import {wetSpace, virtualMics, adaptiveWet, ambienceGain} from './spatial.js';
+import {wetSpace, virtualMics, adaptiveWet, ambienceGain, delayTaps, vinylGrain, vinylTick} from './spatial.js';
 // Native instrument, wet-only USB return, separately gated MIDI-triggered mechanics.
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const DEFAULTS = {wet: .2, wetCut: 6000, lowShelf: 0, air: 0, seconds: 2, intensity: 1, width: 1, spread: 50, matter: {}};
@@ -48,13 +48,15 @@ export class MasterLive {
     if (this.air) this.air.gain.setTargetAtTime(p.air * .6, t, .1);
     this.mics?.update(p);
     this.matter?.setParams(p);
+    if(this.delay)this.delay.update(p.delayTime||.375);
     this.adapt();
     if (this.verb && Math.abs((this.irSeconds || 0) - p.seconds) > .12 && !this.irTimer) {
       this.irTimer = setTimeout(() => {
         this.irTimer = null;
         if (!this.active || !this.verb) return;
-        this.verb.buffer = makeImpulse(this.c, p.seconds);
-        this.irSeconds = p.seconds;
+        const latest=this.params||p;
+        this.verb.buffer = makeImpulse(this.c, latest.seconds);
+        this.irSeconds = latest.seconds;
       }, 260);
     }
   }
@@ -103,6 +105,12 @@ export class MasterLive {
       wetSpace(c, verb, this.mics.input, this.mode);
       this.mics.output.connect(limiter);
       limiter.connect(this.wet).connect(c.destination);
+      this.delayGate=c.createGain();this.delayGate.gain.value=0;
+      const delayLimiter=c.createDynamicsCompressor();delayLimiter.threshold.value=-24;delayLimiter.ratio.value=12;
+      this.delay=delayTaps(c,this.node,delayLimiter,p.delayTime||.375);
+      delayLimiter.connect(this.delayGate).connect(c.destination);
+      this.vinylGate=c.createGain();this.vinylGate.gain.value=0;this.vinylGate.connect(c.destination);
+      this.vinylBuffer=null;this.vinylNext=0;
       this.matterGain = c.createGain(); this.matterGain.gain.value = 0; this.matterGain.connect(c.destination);
       this.ambientGain = c.createGain(); this.ambientGain.gain.value=0;
       const ambientHP=c.createBiquadFilter(); ambientHP.type='highpass'; ambientHP.frequency.value=85;
@@ -188,10 +196,10 @@ export class MasterLive {
     }
   }
 
-  note(d) {
+  note(d,mechanics=true) {
     if (!this.enabled || !this.verified || !this.active) return;
     if ((d[0] & 240) === 144 && d[2] > 0) {this.lastNoteAt=performance.now();this.notes.push({t:this.lastNoteAt,v:d[2],n:d[1]});}
-    this.matter?.trigger(d, this.c.currentTime + .004, this.params || DEFAULTS);
+    if(mechanics)this.matter?.trigger([d[0]&240,d[1],d[2]], this.c.currentTime + .004, this.params || DEFAULTS);
   }
 
   adapt() {
@@ -206,6 +214,15 @@ export class MasterLive {
     this.notes = this.notes.filter(n => t - n.t < 1800);
     const density = this.notes.length, level = this.last?.rms || 0;
     const gain = adaptiveWet(p.wet,density,level,true);
+    const now=this.c.currentTime;
+    this.delayGate?.gain.setTargetAtTime((p.delayMix||0)*p.intensity*.16/(1+density*.025+level*3),now,.08);
+    if(this.vinylGate){
+      this.vinylGate.gain.setTargetAtTime((p.vinyl||0)*p.intensity/(1+density*.12+level*6),now,.07);
+      if(p.vinyl>0&&p.intensity>0){
+        if(!this.vinylNext)this.vinylNext=now+2.7;
+        if(now+.2>=this.vinylNext){this.vinylBuffer??=vinylGrain(this.c);vinylTick(this.c,this.vinylBuffer,this.vinylGate,Math.max(now,this.vinylNext),1);this.vinylNext=now+3.5+Math.random()*4;}
+      }else this.vinylNext=0;
+    }
     this.ambientGain?.gain.setTargetAtTime(ambienceGain(this.ambienceLevel*p.intensity,density,level),this.c.currentTime,.25);
     if (this.matterGain) this.matterGain.gain.setTargetAtTime(p.intensity > 0 ? 1 : 0, this.c.currentTime, .03);
     this.wet.gain.setTargetAtTime(gain, this.c.currentTime, .25);
@@ -243,6 +260,8 @@ export class MasterLive {
 
   mute() {
     this.enabled = false;
+    for(const g of [this.delayGate,this.vinylGate])if(g){g.gain.cancelScheduledValues(this.c.currentTime);g.gain.value=0;}
+    this.vinylNext=0;
     this.matter?.stop();
     this.stopAmbience();
     if(this.ambientGain){this.ambientGain.gain.cancelScheduledValues(this.c.currentTime);this.ambientGain.gain.value=0;}
@@ -314,6 +333,7 @@ export class MasterLive {
     const c = this.c;
     this.matter = null;
     this.matterGain = null;
+    this.delay=null;this.delayGate=null;this.vinylGate=null;this.vinylBuffer=null;
     this.ambientGain=null;
     this.mics = null;
     this.c = null;
