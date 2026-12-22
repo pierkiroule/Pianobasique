@@ -87,6 +87,11 @@ footer{font-size:11px;color:#77857d;line-height:1.5}
   <input id="ambienceFile" type="file" accept="audio/*,.wav,.mp3,.ogg,.m4a,.flac" hidden>
   <div class="row"><button id="ambienceImport" type="button">Importer un son</button><button id="ambienceClear" class="chip" type="button" hidden>Retirer l’import</button></div>
   <p id="ambienceInfo" class="status" role="status">Choisis une ambiance pour accompagner le piano.</p>
+  <label class="status" for="sink">Diffusion audio</label><select id="sink" style="width:100%;margin-top:4px"><option value="">Sortie système</option></select>
+  <button id="chooseSink" type="button" class="chip" hidden>Choisir une sortie</button>
+  <div class="row"><button id="testOutput" class="chip" type="button">Tester la sortie audio</button><span class="status" id="ambienceMeter" style="align-self:center;text-align:right">—</span></div>
+  <meter id="ambienceSignal" min="0" max="1" value="0" style="width:100%" aria-label="Signal ambiance généré"></meter>
+  <p id="audioTestResult" class="status" role="status"></p>
 </section>
 <section class="actions">
   <button id="connect" class="primary" type="button">Connecter mon piano</button>
@@ -120,15 +125,12 @@ footer{font-size:11px;color:#77857d;line-height:1.5}
   <label>Entrée MIDI<select id="midiIn"></select></label>
   <label>Entrée USB du piano<select id="usbIn"></select></label>
   <label>Sortie MIDI du piano<select id="midiOut"></select></label>
-  <label>Sortie d’écoute<select id="sink"><option value="">Sortie système</option></select></label>
-  <div class="row"><button id="chooseSink" type="button">Choisir une sortie</button><button id="midiExport" type="button" disabled>MIDI de la prise</button></div>
-  <button id="testOutput" type="button">Tester la sortie audio</button>
-  <p id="audioTestResult" class="status" role="status"></p>
+  <div class="row"><button id="midiExport" type="button" disabled>MIDI de la prise</button></div>
   <p id="diag" class="status" role="status"></p>
 </details>
 
 <p id="error" role="alert"></p>
-<footer>V15 · Tout reste local. Le son vient du piano physique. En mode Yamaha, voix et feutre sont pilotés par MIDI. Aucun VSTi en jeu live. <a href="./mechanics/SOURCES.md">Crédits des mécaniques</a>.</footer>
+<footer>V16 · Tout reste local. Le son vient du piano physique. En mode Yamaha, voix et feutre sont pilotés par MIDI. Aucun VSTi en jeu live. <a href="./mechanics/SOURCES.md">Crédits des mécaniques</a>.</footer>
 </main>
 <script type="module">
 import {MasterLive,TextureLive,makeImpulse,resumeAudio} from './master-live.js';
@@ -196,8 +198,8 @@ const acoustic=new MasterLive(msg=>{$('diag').textContent=msg;$('hint').textCont
 const textures=new TextureLive(msg=>{$('audioTestResult').textContent=msg;update();});
 function syncTextures(){
   const buffer=ambienceEnabled?ambience:null;
-  acoustic.setAmbience(buffer,ambienceLevel);
-  textures.set(audioParams(params),buffer,ambienceLevel);
+  acoustic.setAmbience(acoustic.active?buffer:null,ambienceLevel);
+  textures.set(audioParams(params),acoustic.active?null:buffer,ambienceLevel);
 }
 const presetBuffers=new Map();
 function selectAmbience(kind){
@@ -209,11 +211,11 @@ function selectAmbience(kind){
   }
   ambienceKind=kind;$('ambienceKind').value=kind;ambienceNotice='';syncTextures();
 }
-function ambienceAudible(){return ambienceEnabled&&!!ambience&&(acoustic.enabled||textures.active);}
+function ambienceAudible(){return ambienceEnabled&&!!ambience&&(!!acoustic.ambientSource||!!textures.loop);}
 async function ensureAmbienceRoute(){
   if(!ambienceEnabled||!ambience)return;
   syncTextures();
-  if(acoustic.enabled){if(textures.active||textures.opening)await textures.close();return;}
+  if(acoustic.active){if(textures.active||textures.opening)await textures.close();acoustic.resumeAmbience();return;}
   if(textures.active)return;
   $('player').pause();
   await textures.open($('sink').value);
@@ -236,15 +238,15 @@ $('ambienceToggle').onclick=async()=>{
 $('ambienceImport').onclick=()=>{$('ambienceFile').value='';$('ambienceFile').click();};
 $('testOutput').onclick=async()=>{
   if(testingOutput||rec||busy||openingUSB||acoustic.scanning||textures.opening)return;
-  testingOutput=true;update();const keep=textures.active;
+  testingOutput=true;update();const keep=ambienceEnabled&&!!ambience;
   try{
     if(acoustic.active||acoustic.opening)await shutdownAcoustic('Capture coupée pour isoler la sortie audio.');
     $('player').pause();
-    if(!textures.active)await textures.open($('sink').value);
+    if(!textures.active){syncTextures();await textures.open($('sink').value);}
     textures.probe();
     await new Promise(r=>setTimeout(r,850));
     if(!textures.active)throw Error('Test interrompu.');
-    $('audioTestResult').textContent='Deux sons envoyés · '+($('sink').selectedOptions[0]?.textContent||'sortie système')+'. Entendus sur le piano, le téléphone, ou nulle part ?';
+    $('audioTestResult').textContent='Deux sons générés · '+($('sink').selectedOptions[0]?.textContent||'sortie système')+'. S’ils sortent du téléphone, le routage USB audio n’est pas établi.';
   }catch(e){$('audioTestResult').textContent='Échec sortie : '+e.message;}
   finally{if(!keep)await textures.close();testingOutput=false;update();}
 };
@@ -504,13 +506,13 @@ async function runScan(){
     const r=await pending;
     if(!confirm('As-tu entendu le son bref sur la sortie que tu veux utiliser ?')){acoustic.verified=false;throw Error('Sortie de test non confirmée.');}
     await acoustic.awaitFreshSignal();
-    acoustic.enable();syncTextures();
+    acoustic.enable();
     if(!acoustic.enabled)throw Error('Retour non activé : analyse audio indisponible.');
     $('hint').textContent='FX actifs · '+r.stereo+' · '+r.rate+' Hz.';
   }catch(e){
     acoustic.mute();acoustic.verified=false;
     $('hint').textContent=e.message+' FX coupés. Vérifie Audio Loopback OFF.';
-  }
+  }finally{acoustic.resumeAmbience();syncTextures();}
   update();
 }
 async function shutdownAcoustic(message){
@@ -536,14 +538,14 @@ $('fx').onclick=async()=>{
 $('midiIn').onchange=()=>{stopNative();void shutdownAcoustic('Entrée MIDI modifiée. Audio coupé.');if(rec)stopRecord();bindInput();};
 $('midiOut').onchange=()=>{stopNative();void shutdownAcoustic('Sortie MIDI modifiée. Audio coupé.');};
 $('usbIn').onchange=()=>{void shutdownAcoustic('Entrée USB modifiée. Audio coupé.');};
-$('sink').onchange=()=>{sinkUserSelected=true;void shutdownAcoustic('Sortie audio modifiée. Réactive les FX après le test.');};
+$('sink').onchange=async()=>{sinkUserSelected=true;await shutdownAcoustic('Sortie audio modifiée. Réactive les FX après le test.');try{await ensureAmbienceRoute();}catch(e){ambienceNotice=e.message;}update();};
 
 // ---------- prise ----------
 $('record').onclick=()=>{
   if(take.length&&!confirm('Remplacer la prise précédente ? Exporte-la avant si nécessaire.'))return;
   clearError();stale();captureCache=null;captureQuality=null;takeIsDemo=false;takeNative=native.active?nativeConfig():null;take=[];duration=0;
-  started=performance.now();rec=true;pcmGeneration++;livePCM=!textures.active&&acoustic.startRecording();
-  if(textures.active&&acoustic.active)$('hint').textContent='Prise MIDI · ambiance audible, audio reconstruit au rendu pour éviter un doublon.';
+  started=performance.now();rec=true;pcmGeneration++;livePCM=!textures.active&&!acoustic.ambientSource&&acoustic.startRecording();
+  if((textures.active||acoustic.ambientSource)&&acoustic.active)$('hint').textContent='Prise MIDI · ambiance audible, audio reconstruit au rendu pour éviter un doublon.';
   update();
 };
 function stopRecord(){
@@ -908,10 +910,13 @@ $('chooseSink').onclick=async()=>{
     if(![...$('sink').options].some(o=>o.value===d.deviceId))$('sink').add(new Option(d.label,d.deviceId));
     sinkUserSelected=true;$('sink').value=d.deviceId;
     if($('player').setSinkId)await $('player').setSinkId(d.deviceId);
-    update();
+    await ensureAmbienceRoute();update();
   }catch(e){error(e);}
 };
 function updateMeters(){
+  const av=acoustic.active?acoustic.ambienceMeter():textures.ambienceMeter();
+  $('ambienceSignal').value=Math.max(0,Math.min(1,(20*Math.log10(Math.max(.00001,av))+60)/60));
+  $('ambienceMeter').textContent=av>.00001?Math.round(20*Math.log10(av))+' dBFS · généré':'—';
   if(!acoustic.active)return;
   const m=acoustic.meter();
   const db=v=>v<.00001?'—':Math.round(20*Math.log10(v))+' dBFS';
@@ -949,7 +954,8 @@ function update(){
   $('fxMeters').hidden=!acoustic.active;
   $('fxRoute').textContent=acoustic.active?'Sortie : '+(acoustic.outputLabel||'système')+(acoustic.enabled?' · retour actif':' · retour coupé'):'Réglage utilisé lors du rendu ou après activation des FX.';
   $('sink').disabled=blocked||!canRouteAudio();
-  $('chooseSink').disabled=blocked||!canRouteAudio()||!navigator.mediaDevices?.selectAudioOutput;
+  $('chooseSink').hidden=!canRouteAudio()||!navigator.mediaDevices?.selectAudioOutput;
+  $('chooseSink').disabled=blocked;
   for(const id of ['arp','bpm','midiEcho','audioDelay','reverbRoom','audioFelt','fxLevel'])$(id).disabled=blocked;
   $('creativeHint').textContent=native.active?'MIDI actif · arpège ou écho sur jeu direct. Audio : activer les FX.': 'MIDI créatif : mode Yamaha ou démo. Audio : FX ou rendu.';
   const aBlocked=blocked;
@@ -962,7 +968,7 @@ function update(){
   $('ambienceToggle').textContent=ambienceAudible()?'Couper':'Écouter';
   $('ambienceValue').textContent=Math.round(ambienceLevel*100)+' %';
   const descriptor=ambienceKind==='custom'?customName:ambienceKind==='rain'?'Pluie douce · synthèse':ambienceKind==='vinyl'?'Vinyle feutré · synthèse':'Sans ambiance';
-  $('ambienceInfo').textContent=ambienceNotice|| (ambienceKind==='off'?'Choisis une ambiance pour accompagner le piano.':descriptor+' · '+(ambienceAudible()?(ambienceLevel===0?'niveau à zéro':'en lecture'):ambienceEnabled?'prête à écouter':'coupée'));
+  $('ambienceInfo').textContent=ambienceNotice|| (ambienceKind==='off'?'Choisis une ambiance pour accompagner le piano.':descriptor+' · '+(ambienceAudible()?(ambienceLevel===0?'niveau à zéro':'signal actif · '+($('sink').selectedOptions[0]?.textContent||'sortie système')):ambienceEnabled?'prête à écouter':'coupée'));
   $('testOutput').disabled=aBlocked;
   $('clock').textContent=durationText(rec?performance.now()-started:duration);
   const count=take.filter(on).length;
