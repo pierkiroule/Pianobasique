@@ -2,6 +2,14 @@ import {PianoMatter} from './matter.js';
 import {wetSpace, virtualMics, fxLevels, ambienceGain, delayTaps, vinylGrain, vinylTick} from './spatial.js';
 // Native instrument, wet-only USB return, separately gated MIDI-triggered mechanics.
 const wait = ms => new Promise(r => setTimeout(r, ms));
+export async function resumeAudio(c){
+  if(c.state==='running')return;
+  let timer;
+  try{
+    await Promise.race([c.resume(),new Promise((_,no)=>{timer=setTimeout(()=>no(Error('Audio bloqué par le navigateur. Touche de nouveau le bouton audio.')),1800);})]);
+    if(c.state!=='running')throw Error('Contexte audio suspendu.');
+  }finally{clearTimeout(timer);}
+}
 const DEFAULTS = {wet: .2, wetCut: 6000, lowShelf: 0, air: 0, seconds: 2, intensity: 1, width: 1, spread: 50, matter: {}};
 
 export function makeImpulse(c, seconds = 2.2) {
@@ -65,7 +73,7 @@ export class MasterLive {
     }
   }
 
-  async open(id, sink) {
+  async open(id, sink, context=null) {
     if (!id) throw Error('Choisir explicitement l’entrée USB du piano.');
     if (this.active || this.opening) throw Error('Audio déjà ouvert.');
     this.opening = true;
@@ -77,8 +85,8 @@ export class MasterLive {
     this.distinct = false;
     const g = ++this.generation, p = this.params || DEFAULTS;
     try {
-      const c = this.c = new AudioContext({latencyHint: 'interactive'});
-      await c.resume();
+      const c = this.c = context||new AudioContext({latencyHint: 'interactive'});
+      await resumeAudio(c);
       if (sink) {
         if (!c.setSinkId) throw Error('Sélection de sortie audio indisponible.');
         await c.setSinkId(sink);
@@ -385,3 +393,85 @@ export class MasterLive {
   }
 }
 
+
+// Output-only texture bus. It never requests an audio input, so it cannot
+// create a USB feedback loop. Kept mutually exclusive with MasterLive.
+export class TextureLive {
+  constructor(report=()=>{}){
+    this.report=report;this.active=false;this.opening=false;this.generation=0;
+    this.params=DEFAULTS;this.level=.2;this.notes=[];
+  }
+  async open(sink=''){
+    if(this.active||this.opening)throw Error('Sortie audio déjà ouverte.');
+    this.opening=true;const g=++this.generation;
+    try{
+      const c=this.c=new AudioContext({latencyHint:'interactive'});
+      await resumeAudio(c);
+      if(sink){if(!c.setSinkId)throw Error('Sélection de sortie indisponible.');await c.setSinkId(sink);}
+      if(g!==this.generation||c.state!=='running')throw Error('Sortie audio non disponible.');
+      this.bus=c.createGain();this.bus.gain.value=.85;
+      const limit=c.createDynamicsCompressor();limit.threshold.value=-12;limit.ratio.value=5;limit.attack.value=.005;
+      this.bus.connect(limit).connect(c.destination);
+      this.gain=c.createGain();this.gain.gain.value=0;
+      const hp=c.createBiquadFilter();hp.type='highpass';hp.frequency.value=85;
+      this.gain.connect(hp).connect(this.bus);
+      this.vinyl=c.createGain();this.vinyl.gain.value=0;this.vinyl.connect(this.bus);
+      this.matter=new PianoMatter(c,this.bus,this.params);
+      void this.matter.prepare().catch(()=>{});
+      this.active=true;this.notes=[];this.next=0;
+      c.onstatechange=()=>{if(this.active&&c.state!=='running'){void this.close();this.report('Sortie audio interrompue.');}};
+      this.timer=setInterval(()=>this.adapt(),150);this.startLoop();this.adapt();
+    }catch(e){if(g===this.generation)await this.close();throw e;}
+    finally{this.opening=false;}
+  }
+  set(p,buffer,level){
+    this.params=p;
+    this.level=level;
+    this.matter?.setParams(p);
+    if(this.buffer!==buffer){this.stopLoop();this.buffer=buffer;this.startLoop();}
+    this.adapt();
+  }
+  startLoop(){
+    if(!this.active||!this.buffer||this.loop)return;
+    const source=this.c.createBufferSource();source.buffer=this.buffer;source.loop=true;
+    source.connect(this.gain);source.start();this.loop=source;
+  }
+  stopLoop(){
+    if(this.loop){try{this.loop.stop();this.loop.disconnect();}catch{}this.loop=null;}
+  }
+  note(d){
+    if(!this.active)return;
+    if((d[0]&240)===144&&d[2])this.notes.push(performance.now());
+    this.matter?.trigger([d[0]&240,d[1],d[2]],this.c.currentTime+.004,this.params);
+  }
+  adapt(){
+    if(!this.active)return;
+    const p=this.params,t=this.c.currentTime,now=performance.now();
+    this.notes=this.notes.filter(n=>now-n<1800);
+    this.gain.gain.setTargetAtTime(ambienceGain(this.level*p.intensity,this.notes.length),t,.18);
+    this.vinyl.gain.setTargetAtTime((p.vinyl||0)*p.intensity/(1+.12*this.notes.length),t,.06);
+    if(p.vinyl>0&&p.intensity>0){
+      if(!this.next)this.next=t+1.3;
+      if(t+.18>=this.next){this.grain??=vinylGrain(this.c);vinylTick(this.c,this.grain,this.vinyl,Math.max(t,this.next),1);this.next=t+3.5+Math.random()*4;}
+    }else this.next=0;
+  }
+  probe(){
+    if(!this.active)throw Error('Sortie audio fermée.');
+    const c=this.c,t=c.currentTime+.03;
+    // Brief, low-amplitude independent check; no signal from any USB input.
+    for(const [i,hz] of [440,660].entries()){
+      const o=c.createOscillator(),g=c.createGain(),start=t+i*.29;
+      o.frequency.value=hz;g.gain.setValueAtTime(0,start);
+      g.gain.linearRampToValueAtTime(.05,start+.03);
+      g.gain.setValueAtTime(.05,start+.16);g.gain.linearRampToValueAtTime(0,start+.23);
+      o.connect(g).connect(this.bus);o.start(start);o.stop(start+.25);
+    }
+  }
+  async close(){
+    ++this.generation;this.active=false;clearInterval(this.timer);
+    this.stopLoop();this.matter?.stop();
+    if(this.bus){this.bus.gain.cancelScheduledValues(this.c.currentTime);this.bus.gain.value=0;}
+    const c=this.c;this.c=null;this.bus=this.gain=this.vinyl=this.matter=this.grain=null;
+    this.notes=[];if(c&&c.state!=='closed')await c.close().catch(()=>{});
+  }
+}

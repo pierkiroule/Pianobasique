@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 const code=readFileSync(new URL('../master-live.js',import.meta.url),'utf8');
 const spatial='data:text/javascript;base64,'+Buffer.from(readFileSync(new URL('../spatial.js',import.meta.url),'utf8')).toString('base64');
 const matter='data:text/javascript;base64,'+Buffer.from(readFileSync(new URL('../matter.js',import.meta.url),'utf8')).toString('base64');
-const {MasterLive,makeImpulse}=await import('data:text/javascript;base64,'+Buffer.from(code.replace('./spatial.js',spatial).replace('./matter.js',matter)).toString('base64'));
+const {MasterLive,TextureLive,makeImpulse,resumeAudio}=await import('data:text/javascript;base64,'+Buffer.from(code.replace('./spatial.js',spatial).replace('./matter.js',matter)).toString('base64'));
 
 const a=new MasterLive(()=>{});
 assert.throws(()=>a.enable(),/Test/,'Activation verrouillée par le test anti-boucle');
@@ -66,3 +66,25 @@ assert.equal(messages[1].done,true);
 assert.ok(messages[0].l!==l,'Tampon de capture copié, pas partagé');
 console.log('MasterLive : verrou anti-boucle, wet-only, micros virtuels, IR et capture PCM : OK');
 
+
+// The independent output bus opens and probes without acquiring a media stream.
+const fakeParam=()=>({value:0,setValueAtTime(){},linearRampToValueAtTime(){},setTargetAtTime(){},cancelScheduledValues(){}});
+let starts=0,stops=0;
+const fakeNode=()=>({gain:fakeParam(),frequency:fakeParam(),threshold:fakeParam(),ratio:fakeParam(),attack:fakeParam(),connect(n){return n},start(){starts++},stop(){stops++},disconnect(){}});
+const Original=globalThis.AudioContext;
+globalThis.AudioContext=class{
+  constructor(){this.state='suspended';this.currentTime=0;this.destination=fakeNode();}
+  async resume(){this.state='running';}
+  async close(){this.state='closed';}
+  createGain(){return fakeNode();}
+  createDynamicsCompressor(){return fakeNode();}
+  createBiquadFilter(){return fakeNode();}
+  createOscillator(){return fakeNode();}
+};
+try{
+  const x=new TextureLive();await x.open();
+  assert.equal(x.active,true);x.probe();assert.equal(starts,2);assert.equal(stops,2);
+  await x.close();assert.equal(x.active,false);assert.equal(x.c,null);
+  assert.ok(!code.slice(code.indexOf('export class TextureLive')).includes('getUserMedia'));
+}finally{globalThis.AudioContext=Original;}
+console.log('Sortie autonome : deux sons, aucun microphone, fermeture propre : OK');
