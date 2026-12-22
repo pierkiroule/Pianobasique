@@ -100,7 +100,9 @@ export function makeAmbiencePreset(c,kind){
 }
 export function ambienceGain(level,density,rms=0){
   const amount=Math.max(0,Math.min(1,Number(level)||0));
-  return .42*amount**1.25/(1+.17*Math.max(0,density)+10*Math.max(0,rms));
+  // Limit ducking to -6 dB: dense playing must never erase the bed.
+  const duck=Math.max(.5,1/(1+.07*Math.max(0,density)+3*Math.max(0,rms)));
+  return .72*amount**1.15*duck;
 }
 // Same gain staging and gentle frequency shaping in all three render paths.
 export function ambienceBus(c,target){
