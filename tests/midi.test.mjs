@@ -90,5 +90,11 @@ assert.match(script,/oscState=\{p:1,dir:-1,held:false\}/);
 assert.match(script,/newPreset\?\{p:1,dir:-1,held:false\}/);
 assert.match(script,/changeMorph\(2,MORPHOSES\[2\]\.mask,true,false\)/);
 assert.match(html,/id="audioAmount" min="0" max="100" value="100"/);
-assert.match(script,/previewMode\(cfg\(\)\.traitMask!==0\)/);
+assert.match(script,/previewMode\(cfg\(\)\.morphId!==0\)/);
 console.log('Morphose au maximum, Cinématique initial, démo FX immédiate : OK');
+
+const replayLogic=script.slice(script.indexOf('function pianoPerformance('),script.indexOf('const materialRenderer'));
+const replay=new Function('const mode=e=>e.d[0]&240,on=e=>mode(e)===144&&e.d[2]>0,off=e=>mode(e)===128||mode(e)===144&&e.d[2]===0;'+replayLogic+';return pianoPerformance')();
+assert.deepEqual(replay([{t:0,d:[192,3]},{t:1,d:[176,0,108]},{t:2,d:[144,60,90]}]),[{t:2,d:[144,60,90]}]);
+assert.ok(!script.slice(script.indexOf('async function capturePiano('),script.indexOf("const MORPHOSES=")).includes('voiceMessages(0'));
+assert.ok(script.includes("acoustic.enable();startOsc();"));

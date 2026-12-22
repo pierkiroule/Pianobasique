@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import {readFileSync,statSync} from 'node:fs';
+const code=readFileSync(new URL('../matter.js',import.meta.url),'utf8');
+const {SAMPLE_NAMES,noiseShape,matterProfile,eventKind,releaseSample,PianoMatter}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+assert.deepEqual(matterProfile(0),[0,0,0]);
+assert.ok(matterProfile(1)[0]>matterProfile(2)[0]);
+assert.ok(matterProfile(5)[1]>matterProfile(2)[1]);
+assert.equal(eventKind([144,60,90]),'attack');
+assert.equal(eventKind([144,60,0]),'release');
+assert.equal(eventKind([128,60,64]),'release');
+assert.equal(eventKind([176,64,127]),'down');
+assert.equal(eventKind([176,64,0]),'up');
+assert.equal(eventKind([176,66,127]),null);
+assert.equal(eventKind([145,60,100]),null);
+assert.equal(releaseSample(28),'rel28');assert.equal(releaseSample(52),'rel52');assert.equal(releaseSample(76),'rel76');
+const noise=noiseShape(48000,1);assert.equal(noise[0],0);assert.ok(noise.some(x=>Math.abs(x)>.01));assert.notDeepEqual(noise,noiseShape(48000,2));
+let size=0;for(const name of SAMPLE_NAMES){const f=new URL('../mechanics/'+name+'.ogg',import.meta.url);assert.equal(readFileSync(f).subarray(0,4).toString(),'OggS');size+=statSync(f).size;}
+assert.ok(size<100000);
+assert.match(readFileSync(new URL('../mechanics/SOURCES.md',import.meta.url),'utf8'),/CC BY 3.0/);
+let started=0,stopped=0;
+const node=()=>({connect(x){return x},gain:{value:0},pan:{value:0},playbackRate:{value:1},start(){started++},stop(){stopped++}});
+const c={sampleRate:1000,createBuffer:(ch,n)=>({getChannelData:()=>new Float32Array(n)}),createBufferSource:node,createGain:node,createStereoPanner:node};
+const m=new PianoMatter(c,node());m.bank.set('rel52',{});m.bank.set('pedalD1',{});m.trigger([144,60,70],0,1);m.trigger([128,60,0],.1,1);m.trigger([176,64,127],.2,1);m.trigger([176,64,127],.3,1);assert.equal(started,3);m.stop();assert.equal(stopped,3);
+console.log('Matière : attaques procédurales, réelles relâches/pédales, dédoublonnage, cache léger '+size+' octets : OK');

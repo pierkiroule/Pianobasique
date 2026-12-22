@@ -49,13 +49,13 @@ export async function renderDemo(notes,events){
 }
 // Same principle as MasterLive: dry anchor and an independently modulated wet-only bus.
 // The decoded note samples are never routed to MIDI/USB.
-export async function demoAcoustics(buffer,events,mode,intensity,impulse,morph=0,offset=0){
+export async function demoAcoustics(buffer,events,mode,intensity,impulse,morph=0,offset=0,matter=null){
   const profile=acousticProfile(morph);
   const c=new OfflineAudioContext(2,buffer.length+Math.ceil(buffer.sampleRate*(profile.seconds+.2)),buffer.sampleRate);
   const s=c.createBufferSource();s.buffer=buffer;
   const amount=Math.max(0,Math.min(1,Number(intensity)||0));
   const mix=c.createGain(),dry=c.createGain(),bass=c.createBiquadFilter(),air=c.createBiquadFilter(),comp=c.createDynamicsCompressor();
-  dry.gain.value=1-.18*amount;bass.type="lowshelf";bass.frequency.value=180;bass.gain.value=profile.bass*amount;air.type="highshelf";air.frequency.value=2800;air.gain.value=profile.air*amount;
+  dry.gain.value=1-.18*amount;bass.type="lowshelf";bass.frequency.value=180;bass.gain.value=profile.bass*amount;air.type="highshelf";air.frequency.value=2300;air.gain.value=profile.air*amount;
   comp.threshold.value=-16;comp.ratio.value=1.8;comp.attack.value=.02;comp.release.value=.25;
   s.connect(dry).connect(mix);mix.connect(bass).connect(air).connect(comp).connect(c.destination);
   const hp=c.createBiquadFilter(),lp=c.createBiquadFilter(),verb=c.createConvolver(),wet=c.createGain();
@@ -71,5 +71,6 @@ export async function demoAcoustics(buffer,events,mode,intensity,impulse,morph=0
     wet.gain.setTargetAtTime(profile.room*adaptiveWet(amount,density),t,.25);
     lp.frequency.setTargetAtTime(profile.cutoff-Math.min(profile.cutoff*.45,density*100),t,.3);
   }
+  if(matter)await matter(c,mix,events,morph,amount,offset);
   s.start();return c.startRendering();
 }

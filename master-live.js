@@ -1,5 +1,6 @@
+import {PianoMatter} from "./matter.js";
 import {wetSpace,adaptiveWet,acousticProfile} from "./spatial.js";
-// PianoBasique: no samples or synthetic instrument. Wet-only acoustics.
+// Native instrument, wet-only USB input, separately gated MIDI-triggered mechanics.
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 export function makeImpulse(c,seconds=2.2){
   const n=Math.floor(c.sampleRate*seconds),b=c.createBuffer(2,n,c.sampleRate);
@@ -14,7 +15,7 @@ export function makeImpulse(c,seconds=2.2){
   }return b;
 }
 export class MasterLive{
-  constructor(report){this.report=report;this.active=false;this.verified=false;this.enabled=false;this.amount=1;this.morph=2;this.mode='natural';this.notes=[];this.generation=0;this.recording=false;}
+  constructor(report){this.report=report;this.active=false;this.verified=false;this.enabled=false;this.amount=1;this.morph=2;this.material=1;this.morphLevel=1;this.mode='natural';this.notes=[];this.generation=0;this.recording=false;}
   async open(id,sink){
     if(!id)throw Error('Choisir explicitement l’entrée USB du piano.');
     if(this.active||this.opening)throw Error('Audio déjà ouvert.');
@@ -38,6 +39,8 @@ export class MasterLive{
       this.node.connect(hp).connect(this.lp).connect(verb);
       this.verb=verb;this.limiter=limiter;wetSpace(c,verb,limiter,this.mode);
       limiter.connect(this.wet).connect(c.destination);
+      this.matterGain=c.createGain();this.matterGain.gain.value=0;this.matterGain.connect(c.destination);
+      this.matter=new PianoMatter(c,this.matterGain);void this.matter.prepare().catch(()=>{});
       this.node.port.onmessage=({data})=>this.message(data);
       this.node.onprocessorerror=()=>this.fail('Processeur audio interrompu. MIDI seul.');
       track.onended=()=>this.fail('Entrée USB déconnectée. MIDI seul.');
@@ -76,20 +79,21 @@ export class MasterLive{
       this.verified=true;return {stereo:this.distinct?'stéréo distincte constatée':'mono ou stéréo non confirmée',rate:c.sampleRate,latency:c.baseLatency};
     }finally{this.scanning=false;}
   }
-  note(d){if(this.enabled&&(d[0]&240)===144&&d[2]>0)this.notes.push({t:performance.now(),v:d[2],n:d[1]});}
+  note(d){if(!this.enabled||!this.verified||!this.active)return;if((d[0]&240)===144&&d[2]>0&&(d[0]&15)===0)this.notes.push({t:performance.now(),v:d[2],n:d[1]});this.matter?.trigger(d,this.c.currentTime+.004,this.morph,this.material*this.morphLevel);}
   adapt(){
     if(!this.enabled||!this.verified||!this.active)return;
     if(performance.now()-(this.lastStatsAt||0)>500){this.mute();this.verified=false;this.report('Analyse audio interrompue. Retour coupé.');return;}
     const t=performance.now();this.notes=this.notes.filter(n=>t-n.t<1800);
     const density=this.notes.length,amount=this.amount,level=this.last?.rms||0;
     const profile=acousticProfile(this.morph);
-    const gain=adaptiveWet(amount,density,level,true)*Math.min(1,profile.room);
+    const gain=this.morph?adaptiveWet(amount*this.morphLevel,density,level,true)*Math.min(1,profile.room):0;
+    if(this.matterGain)this.matterGain.gain.setTargetAtTime(this.morph? .50:0,this.c.currentTime,.03);
     this.wet.gain.setTargetAtTime(gain,this.c.currentTime,.25);
     this.lp.frequency.setTargetAtTime(profile.cutoff-Math.min(profile.cutoff*.45,density*120),this.c.currentTime,.3);
   }
   setMode(mode){if(this.active||this.opening)throw Error('Couper l’audio avant de changer de mode.');if(!['natural','180','360'].includes(mode))throw Error('Mode invalide.');this.mode=mode;}
   enable(){if(!this.active||!this.verified||this.scanning)throw Error('Test anti-boucle requis.');this.enabled=true;this.adapt();}
-  mute(){this.enabled=false;if(this.wet){this.wet.gain.cancelScheduledValues(this.c.currentTime);this.wet.gain.setValueAtTime(0,this.c.currentTime);}}
+  mute(){this.enabled=false;this.matter?.stop();if(this.matterGain){this.matterGain.gain.cancelScheduledValues(this.c.currentTime);this.matterGain.gain.setValueAtTime(0,this.c.currentTime);}if(this.wet){this.wet.gain.cancelScheduledValues(this.c.currentTime);this.wet.gain.setValueAtTime(0,this.c.currentTime);}}
   startRecording(){if(!this.active||this.scanning||this.recording)return false;this.chunks=[];this.frames=0;this.recording=true;this.node.port.postMessage('start');return true;}
   async stopRecording(){
     if(!this.recording)return null;
@@ -105,6 +109,6 @@ export class MasterLive{
   async close(){
     ++this.generation;this.mute();this.active=false;this.verified=false;this.recording=false;this.chunks=[];this.frames=0;clearInterval(this.timer);
     this.node?.disconnect();this.src?.disconnect();this.stream?.getTracks().forEach(t=>{t.onended=t.onmute=null;t.stop();});
-    const c=this.c;this.c=null;this.wet=null;this.verb=null;this.limiter=null;this.node=null;this.src=null;this.stream=null;if(c&&c.state!=='closed')await c.close().catch(()=>{});
+    const c=this.c;this.matter=null;this.matterGain=null;this.c=null;this.wet=null;this.verb=null;this.limiter=null;this.node=null;this.src=null;this.stream=null;if(c&&c.state!=='closed')await c.close().catch(()=>{});
   }
 }

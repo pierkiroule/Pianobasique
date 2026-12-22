@@ -3,11 +3,11 @@
 export function acousticProfile(id){
   return [
     {room:.55,seconds:1.6,bass:1,air:0,cutoff:6500},
-    {room:.72,seconds:1.7,bass:3.5,air:-6,cutoff:3200},
+    {room:.72,seconds:1.7,bass:3.5,air:-13,cutoff:2400},
     {room:1.15,seconds:3.4,bass:3,air:-1.5,cutoff:6200},
-    {room:.95,seconds:3.2,bass:4,air:-4,cutoff:3900},
+    {room:.78,seconds:2.1,bass:4,air:-6,cutoff:3900},
     {room:.85,seconds:2.5,bass:0,air:2,cutoff:8000},
-    {room:1.12,seconds:3.5,bass:3.5,air:-2,cutoff:4800},
+    {room:.75,seconds:2.4,bass:2,air:-3,cutoff:4800},
     {room:.60,seconds:1.8,bass:2,air:-4.5,cutoff:3500},
     {room:1.05,seconds:3.1,bass:1,air:2,cutoff:7500}
   ][id]||{room:.55,seconds:1.6,bass:1,air:0,cutoff:6500};
@@ -61,7 +61,7 @@ export function guide(events,seconds,offset=0){
 }
 const filter=(c,type,frequency)=>{const f=c.createBiquadFilter();f.type=type;f.frequency.value=frequency;f.Q.value=.707;return f;};
 // Render offline only. A conservative original stereo anchor preserves piano attacks.
-export async function renderOrizon(buffer,events,mode,intensity,offset,impulse,preset='natural',morph=0){
+export async function renderOrizon(buffer,events,mode,intensity,offset,impulse,preset='natural',morph=0,matter=null){
   if(!AZIMUTHS[mode])throw Error('Choisir Horizon 180° ou Sphère 360°.');
   if(!buffer?.length)throw Error('Capture audio du piano nécessaire.');
   const profile=acousticProfile(morph),sr=buffer.sampleRate,tail=profile.seconds+.2,duration=buffer.duration;
@@ -88,5 +88,6 @@ export async function renderOrizon(buffer,events,mode,intensity,offset,impulse,p
   eq.gain.value=preset==='warm'?0:-1.5;hi.gain.value=(preset==='clear'?2:preset==='warm'?-1.5:.4)+profile.air*amount;
   const comp=c.createDynamicsCompressor();comp.threshold.value=-19;comp.knee.value=18;comp.ratio.value=1.8;comp.attack.value=.025;comp.release.value=.25;
   mix.connect(hp).connect(bass).connect(eq).connect(hi).connect(comp).connect(c.destination);
+  if(matter)await matter(c,mix,events,morph,amount,offset);
   source.start();return c.startRendering();
 }
