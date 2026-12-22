@@ -85,3 +85,10 @@ assert.ok(withTexture.some(e=>api.on(e)&&e.d[0]===145),'Texture rendered on FX c
 assert.ok(withTexture.some(e=>e.t===0&&e.d[0]===177&&e.d[1]===11&&e.d[2]===127),'No-pedal take gets audible preset');
 assert.ok(script.includes('function buildMorphUI('));
 console.log('Morphoses : patines deterministes, limites de notes, original intact et rendu audible : OK');
+
+assert.match(script,/oscState=\{p:1,dir:-1,held:false\}/);
+assert.match(script,/newPreset\?\{p:1,dir:-1,held:false\}/);
+assert.match(script,/changeMorph\(2,MORPHOSES\[2\]\.mask,true,false\)/);
+assert.match(html,/id="audioAmount" min="0" max="100" value="100"/);
+assert.match(script,/previewMode\(cfg\(\)\.traitMask!==0\)/);
+console.log('Morphose au maximum, Cinématique initial, démo FX immédiate : OK');

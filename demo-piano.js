@@ -1,5 +1,5 @@
 // Original, pre-rendered synthetic piano samples. Demo only; no MIDI or USB access.
-import {wetSpace} from './spatial.js';
+import {wetSpace,acousticProfile,adaptiveWet} from './spatial.js';
 export const ANCHORS=[24,36,48,60,72,84,96,108];
 export function sampleFor(note){
   return ANCHORS.reduce((best,n)=>Math.abs(n-note)<Math.abs(best-note)?n:best,ANCHORS[0]);
@@ -49,21 +49,27 @@ export async function renderDemo(notes,events){
 }
 // Same principle as MasterLive: dry anchor and an independently modulated wet-only bus.
 // The decoded note samples are never routed to MIDI/USB.
-export async function demoAcoustics(buffer,events,mode,intensity,impulse){
-  const c=new OfflineAudioContext(2,buffer.length+Math.ceil(buffer.sampleRate*2.3),buffer.sampleRate);
-  const s=c.createBufferSource();s.buffer=buffer;s.connect(c.destination);
+export async function demoAcoustics(buffer,events,mode,intensity,impulse,morph=0,offset=0){
+  const profile=acousticProfile(morph);
+  const c=new OfflineAudioContext(2,buffer.length+Math.ceil(buffer.sampleRate*(profile.seconds+.2)),buffer.sampleRate);
+  const s=c.createBufferSource();s.buffer=buffer;
+  const amount=Math.max(0,Math.min(1,Number(intensity)||0));
+  const mix=c.createGain(),dry=c.createGain(),bass=c.createBiquadFilter(),air=c.createBiquadFilter(),comp=c.createDynamicsCompressor();
+  dry.gain.value=1-.18*amount;bass.type="lowshelf";bass.frequency.value=180;bass.gain.value=profile.bass*amount;air.type="highshelf";air.frequency.value=2800;air.gain.value=profile.air*amount;
+  comp.threshold.value=-16;comp.ratio.value=1.8;comp.attack.value=.02;comp.release.value=.25;
+  s.connect(dry).connect(mix);mix.connect(bass).connect(air).connect(comp).connect(c.destination);
   const hp=c.createBiquadFilter(),lp=c.createBiquadFilter(),verb=c.createConvolver(),wet=c.createGain();
-  hp.type='highpass';hp.frequency.value=100;lp.type='lowpass';lp.frequency.value=5200;verb.buffer=impulse(c);
-  s.connect(hp).connect(lp).connect(verb);wetSpace(c,verb,wet,mode);wet.connect(c.destination);
-  const times=events.filter(e=>(e.d[0]&240)===144&&e.d[2]>0).map(e=>e.t/1000).sort((a,b)=>a-b);
-  const amount=Math.max(0,Math.min(1,Number(intensity)||0));let left=0,right=0;
-  wet.gain.value=.18*amount;
+  hp.type='highpass';hp.frequency.value=100;lp.type='lowpass';lp.frequency.value=profile.cutoff;verb.buffer=impulse(c,profile.seconds);
+  s.connect(hp).connect(lp).connect(verb);wetSpace(c,verb,wet,mode);wet.connect(mix);
+  const times=events.filter(e=>(e.d[0]&240)===144&&e.d[2]>0).map(e=>e.t/1000+offset).sort((a,b)=>a-b);
+  let left=0,right=0;
+  wet.gain.value=profile.room*amount;
   for(let t=0;t<buffer.duration;t+=.2){
     while(right<times.length&&times[right]<=t)right++;
     while(left<right&&times[left]<t-1.8)left++;
     const density=right-left;
-    wet.gain.setTargetAtTime(.18*amount/(1+density*.075),t,.25);
-    lp.frequency.setTargetAtTime(5000-Math.min(2200,density*120),t,.3);
+    wet.gain.setTargetAtTime(profile.room*adaptiveWet(amount,density),t,.25);
+    lp.frequency.setTargetAtTime(profile.cutoff-Math.min(profile.cutoff*.45,density*100),t,.3);
   }
   s.start();return c.startRendering();
 }

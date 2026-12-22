@@ -1,4 +1,4 @@
-import {wetSpace} from "./spatial.js";
+import {wetSpace,adaptiveWet,acousticProfile} from "./spatial.js";
 // PianoBasique: no samples or synthetic instrument. Wet-only acoustics.
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 export function makeImpulse(c,seconds=2.2){
@@ -10,10 +10,11 @@ export function makeImpulse(c,seconds=2.2){
       lp=.58*lp+.42*(seed/2147483648);
       a[i]=lp*Math.exp(-6.9*i/n);
     }
+    for(const [ms,amp] of [[35,.95],[57,.7],[89,.52],[127,.36]]){const i=Math.round(c.sampleRate*(ms+ch*11)/1000);if(i<n)a[i]+=amp*(ch===0?1:.85);}
   }return b;
 }
 export class MasterLive{
-  constructor(report){this.report=report;this.active=false;this.verified=false;this.enabled=false;this.amount=.55;this.mode='natural';this.notes=[];this.generation=0;this.recording=false;}
+  constructor(report){this.report=report;this.active=false;this.verified=false;this.enabled=false;this.amount=1;this.morph=2;this.mode='natural';this.notes=[];this.generation=0;this.recording=false;}
   async open(id,sink){
     if(!id)throw Error('Choisir explicitement l’entrée USB du piano.');
     if(this.active||this.opening)throw Error('Audio déjà ouvert.');
@@ -81,9 +82,10 @@ export class MasterLive{
     if(performance.now()-(this.lastStatsAt||0)>500){this.mute();this.verified=false;this.report('Analyse audio interrompue. Retour coupé.');return;}
     const t=performance.now();this.notes=this.notes.filter(n=>t-n.t<1800);
     const density=this.notes.length,amount=this.amount,level=this.last?.rms||0;
-    const gain=Math.min(.18,amount*.18/(1+density*.075+level*3));
+    const profile=acousticProfile(this.morph);
+    const gain=adaptiveWet(amount,density,level,true)*Math.min(1,profile.room);
     this.wet.gain.setTargetAtTime(gain,this.c.currentTime,.25);
-    this.lp.frequency.setTargetAtTime(5000-Math.min(2200,density*120),this.c.currentTime,.3);
+    this.lp.frequency.setTargetAtTime(profile.cutoff-Math.min(profile.cutoff*.45,density*120),this.c.currentTime,.3);
   }
   setMode(mode){if(this.active||this.opening)throw Error('Couper l’audio avant de changer de mode.');if(!['natural','180','360'].includes(mode))throw Error('Mode invalide.');this.mode=mode;}
   enable(){if(!this.active||!this.verified||this.scanning)throw Error('Test anti-boucle requis.');this.enabled=true;this.adapt();}

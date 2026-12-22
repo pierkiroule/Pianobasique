@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const code=readFileSync(new URL('../spatial.js',import.meta.url),'utf8');
-const {register,position,guide,AZIMUTHS,wetSpace}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+const {register,position,guide,AZIMUTHS,wetSpace,adaptiveWet,acousticProfile}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
 assert.equal(register(21),0);assert.equal(register(108),5);
 assert.ok(position(0).z<0);assert.ok(position(150).z>0);
 assert.deepEqual(AZIMUTHS['360'],[-150,-90,-30,30,90,150]);
@@ -13,3 +13,11 @@ wetSpace(ctx,verb,target,'360');assert.equal(links.filter(l=>l[0]===verb).length
 assert.ok(!links.some(l=>l[0]===verb&&l[1]===target));
 assert.throws(()=>wetSpace(ctx,verb,target,'invalid'),/invalide/);
 console.log('Orizon : registres, HRTF 180/360, enveloppes MIDI, graphes wet-only OK');
+
+assert.equal(adaptiveWet(0,0),0);
+assert.equal(adaptiveWet(1,0,0,true),.26);
+assert.ok(adaptiveWet(1,24,.1,true)<adaptiveWet(1,0,0,true));
+assert.ok(adaptiveWet(1,0)>adaptiveWet(1,0,0,true));
+assert.ok(acousticProfile(2).seconds>acousticProfile(1).seconds);
+assert.ok(acousticProfile(1).air<acousticProfile(4).air);
+console.log('Profils acoustiques différenciés et retour live borné : OK');
