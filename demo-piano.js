@@ -1,5 +1,5 @@
 // Original pre-rendered synthetic piano samples. Demo only; no MIDI or USB access.
-import {wetSpace, virtualMics, adaptiveWet, ambienceGain, delayTaps, vinylGrain, vinylTick, vinylTimes} from './spatial.js';
+import {wetSpace, virtualMics, fxLevels, ambienceGain, delayTaps, vinylGrain, vinylTick, vinylTimes} from './spatial.js';
 export const ANCHORS = [24, 36, 48, 60, 72, 84, 96, 108];
 
 export function sampleFor(note) {
@@ -82,6 +82,7 @@ export async function demoAcoustics(buffer, events, {space = 'natural', params, 
   const mics = virtualMics(c, p), wet = c.createGain();
   hp.type = 'highpass'; hp.frequency.value = 100;
   lp.type = 'lowpass'; lp.frequency.value = p.wetCut;
+  verb.normalize=false;
   verb.buffer = impulse(c, p.seconds);
   s.connect(hp).connect(lp).connect(verb);
   wetSpace(c, verb, mics.input, space);
@@ -94,17 +95,17 @@ export async function demoAcoustics(buffer, events, {space = 'natural', params, 
     ambientGain.gain.value=0;src.connect(hp).connect(ambientGain).connect(mix);src.start();
   }
   let left = 0, right = 0;
-  wet.gain.value = p.wet;
+  wet.gain.value = fxLevels(p).wet;
   for (let t = 0; t < buffer.duration; t += .2) {
     while (right < times.length && times[right] <= t) right++;
     while (left < right && times[left] < t - 1.8) left++;
     const density = right - left;
-    wet.gain.setTargetAtTime(adaptiveWet(p.wet, density), t, .25);
+    wet.gain.setTargetAtTime(fxLevels(p,density).wet, t, .25);
     ambientGain?.gain.setTargetAtTime(ambienceGain(ambienceLevel*p.intensity,density),t,.25);
     lp.frequency.setTargetAtTime(p.wetCut - Math.min(p.wetCut * .35, density * 110), t, .3);
   }
   if(ambientGain){ambientGain.gain.setTargetAtTime(0,buffer.duration,.18);}
-  if(p.delayMix>0){const gain=c.createGain();gain.gain.value=p.delayMix*p.intensity*.28;delayTaps(c,s,gain,p.delayTime);gain.connect(mix);}
+  if(p.delayMix>0){const gain=c.createGain();gain.gain.value=fxLevels(p).delay;delayTaps(c,s,gain,p.delayTime);gain.connect(mix);}
   if(p.vinyl>0){const grain=vinylGrain(c),g=c.createGain();g.gain.value=1;g.connect(mix);
     for(const t of vinylTimes(buffer.duration)){const density=times.filter(n=>n<=t&&n>t-1.8).length;vinylTick(c,grain,g,t,p.vinyl*p.intensity/(1+density*.12));}}
   mix.connect(c.destination);
