@@ -26,7 +26,14 @@ export function wetSpace(c, verb, target, mode='natural') {
   verb.connect(target);
 }
 export function adaptiveWet(amount,density,level=0,live=false) {
-  return Math.max(0,Math.min(1,Number(amount)||0))*(live?.26:1)/(1+Math.max(0,density)*.045+Math.max(0,level)*3);
+  return Math.max(0,Math.min(1,Number(amount)||0))*(live?1.15:1)/(1+Math.max(0,density)*.032+Math.max(0,level)*2);
+}
+export function fxLevels(p,density=0,level=0,live=false){
+  const mix=Math.max(0,Math.min(1,Number(p.fxLevel??.75)||0));
+  const intensity=Math.max(0,Math.min(1,Number(p.intensity)||0));
+  const wet=intensity===0?0:Math.min(.85,adaptiveWet(p.wet,density,level,live)*mix*1.65);
+  const delay=Math.min(.8,(Math.max(0,Math.min(1,Number(p.delayMix)||0)))*intensity*mix*.95/(1+density*.02+level*2));
+  return {wet,delay};
 }
 export function stereoStats(buffer){
   const l=buffer.getChannelData(0),r=buffer.getChannelData(Math.min(1,buffer.numberOfChannels-1));
