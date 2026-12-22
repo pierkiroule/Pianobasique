@@ -80,11 +80,21 @@ globalThis.AudioContext=class{
   createDynamicsCompressor(){return fakeNode();}
   createBiquadFilter(){return fakeNode();}
   createOscillator(){return fakeNode();}
+  createAnalyser(){return {...fakeNode(),getFloatTimeDomainData(a){a.fill(.02);}};}
+  createBufferSource(){return fakeNode();}
 };
 try{
   const x=new TextureLive();await x.open();
   assert.equal(x.active,true);x.probe();assert.equal(starts,2);assert.equal(stops,2);
+  x.set({intensity:1,matter:{}},{},.5);assert.ok(x.loop);
+  assert.ok(x.ambienceMeter()>.019);
   await x.close();assert.equal(x.active,false);assert.equal(x.c,null);
   assert.ok(!code.slice(code.indexOf('export class TextureLive')).includes('getUserMedia'));
 }finally{globalThis.AudioContext=Original;}
 console.log('Sortie autonome : deux sons, aucun microphone, fermeture propre : OK');
+
+const separate=new MasterLive(()=>{});
+separate.active=true;separate.ambientSource={stop(){throw Error('Ambiance coupée par le mute FX');}};
+separate.mute();assert.ok(separate.ambientSource);assert.equal(separate.enabled,false);
+assert.match(code,/this.ambientMeter.connect\(c.destination\)/);
+console.log('Ambiance indépendante de la coupure FX : OK');
