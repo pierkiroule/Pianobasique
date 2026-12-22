@@ -202,22 +202,30 @@ export class YamahaLive {
 }
 
 
-// Creative MIDI is upstream of the Yamaha bridge; only actually emitted events are recorded.
-// No extra voice/channel, feedback, or endless scheduling.
+// Particules sensibles: a musical cloud of octave-related notes, not an arpeggiator.
+// MIDI-only, preserves every physical note and records the actual generated MIDI events.
+export const PARTICLE_MODES = Object.freeze({
+  halo:{interval:580,gate:420,offsets:[12,24,-12],color:.82},
+  rosee:{interval:390,gate:190,offsets:[24,12,36,-12],color:1},
+  remanence:{interval:740,gate:670,offsets:[12,-12,24],color:.72}
+});
 export class CreativeMidi {
-  constructor(emit,{later=setTimeout,cancel=clearTimeout}={}){
-    this.emit=emit;this.later=(fn,ms)=>later(fn,ms);this.cancel=id=>cancel(id);this.held=new Map();this.sounding=new Map();this.timers=new Set();this.index=0;
-    this.opts={arp:'off',bpm:80,echo:0};
+  constructor(emit,{later=setTimeout,cancel=clearTimeout,now=()=>performance.now(),seed=0x65b3a19}={}){
+    this.emit=emit;this.later=later;this.cancel=cancel;this.now=now;this.seed=seed>>>0;
+    this.held=new Map();this.sounding=new Map();this.timers=new Set();
+    this.pedals=new Set();this.sustained=new Map();this.pedalParticles=new Set();this.memory=new Map();this.attacks=[];
+    this.opts={particles:'off',density:.42,presence:.65,trail:.45,variation:.65,bpm:80,echo:0};
+    this.deadline=0;this.particleTimer=null;
   }
+  random(){this.seed=(Math.imul(this.seed,1664525)+1013904223)>>>0;return this.seed/4294967296;}
   configure(opts){
     this.opts={...this.opts,...opts};
-    if(this.opts.arp==='off'){this.stopArp();}
-    else if(this.held.size&&!this.running){this.running=true;this.index=0;this.tick();}
+    if(!PARTICLE_MODES[this.opts.particles]||!this.opts.density||!this.opts.presence)this.stopParticles();
+    else if(this.held.size||this.sustained.size)this.begin();
   }
-  stopArp(){
-    if(this.arpTimer!=null){this.cancel(this.arpTimer);this.timers.delete(this.arpTimer);this.arpTimer=null;}
-    this.running=false;this.index=0;
-    for(const [n,owner] of [...this.sounding])if(owner.arp)this.off(n);
+  stopParticles(){
+    if(this.particleTimer!=null){this.cancel(this.particleTimer);this.timers.delete(this.particleTimer);this.particleTimer=null;}
+    for(const [n,owner] of [...this.sounding])if(owner.particle)this.off(n);
   }
   schedule(fn,ms){
     if(this.timers.size>=128)return;
@@ -227,58 +235,98 @@ export class CreativeMidi {
     const owner=this.sounding.get(n);if(!owner)return;
     this.sounding.delete(n);this.emit([128|owner.ch,n,0],owner.generated);
   }
-  attack(ch,n,v,generated=false,gate=0,arp=false){
-    if(generated&&this.sounding.has(n))return;
+  attack(ch,n,v,generated=false,gate=0,particle=false){
+    if(generated&&(this.sounding.has(n)||this.held.has(n)||this.sustained.has(n)||this.pedalParticles.has(n)))return false;
     if(!generated&&this.sounding.has(n))this.off(n);
-    const token={ch,generated,arp};this.sounding.set(n,token);
+    const token={ch,generated,particle};this.sounding.set(n,token);
+    if(generated&&this.pedals.size)this.pedalParticles.add(n);
     this.emit([144|ch,n,v],generated);
     if(gate)this.schedule(()=>{if(this.sounding.get(n)===token)this.off(n);},gate);
+    return true;
   }
   echo(ch,n,v){
     const a=this.opts.echo;if(!a)return;
     const beat=60000/this.opts.bpm;
     for(let i=1;i<=2;i++)this.schedule(()=>{
-      if(!this.sounding.has(n)&&!this.held.has(n))this.attack(ch,n,Math.max(1,Math.round(v*a*.62**(i-1))),true,Math.min(180,beat*.25));
+      this.attack(ch,n,Math.max(1,Math.round(v*a*.62**(i-1))),true,Math.min(180,beat*.25));
     },beat*.5*i);
   }
+  begin(){
+    if(this.particleTimer!=null||!PARTICLE_MODES[this.opts.particles]||!this.opts.density||!this.opts.presence)return;
+    this.particleTimer=this.schedule(()=>this.tick(),140+this.random()*170);
+  }
   tick(){
-    this.arpTimer=null;
-    if(!this.held.size||this.opts.arp==='off'){this.stopArp();return;}
-    const keys=[...this.held.keys()].sort((a,b)=>a-b);
-    if(this.opts.arp==='down')keys.reverse();
-    if(this.opts.arp==='updown'&&keys.length>2)keys.push(...keys.slice(1,-1).reverse());
-    const n=keys[this.index++%keys.length],{ch,v}=this.held.get(n),step=30000/this.opts.bpm;
-    // Add a quiet octave voice; never send a generated note-off for a physically held key.
-    const extra=[n+12,n+24,n-12].find(k=>k>=21&&k<=108&&!this.held.has(k)&&!this.sounding.has(k));
-    if(extra!==undefined)this.attack(ch,extra,Math.max(1,Math.round(v*.60)),true,step*.65,true);
-    this.arpTimer=this.schedule(()=>this.tick(),step);
+    this.particleTimer=null;
+    const o=this.opts,m=PARTICLE_MODES[o.particles],now=this.now();
+    const alive=this.held.size||this.sustained.size;
+    if(!m||!o.density||!o.presence||(!alive&&now>=this.deadline)){this.stopParticles();return;}
+    const pool=this.held.size?this.held:this.sustained.size?this.sustained:this.memory;
+    if(!pool.size)return;
+    this.attacks=this.attacks.filter(t=>now-t<1000);
+    const pressure=Math.min(1,this.attacks.length/8),tail=alive?1:clamp((this.deadline-now)/Math.max(250,2200*o.trail),0,1);
+    const voices=[...this.sounding.values()].filter(x=>x.particle).length;
+    // Density is reduced on busy phrases, not increased on fast playing.
+    if(voices<3&&(!this.pedals.size||this.pedalParticles.size<10)){
+      const keys=[...pool.keys()],n=keys[Math.floor(this.random()*keys.length)],origin=pool.get(n);
+      const offsets=m.offsets.slice(),shift=Math.floor(this.random()*offsets.length);
+      const pitches=[...offsets.slice(shift),...offsets.slice(0,shift)].map(v=>n+v);
+      // Octave class only: never invent discordant notes or retrigger a held key.
+      const k=pitches.find(p=>p>=45&&p<=100&&!this.held.has(p)&&!this.soundedOrSustained(p));
+      if(k!==undefined){
+        const vel=Math.round(origin.v*(.26+.38*o.presence)*m.color*(1-.35*pressure)*(.72+.28*this.random())*(.55+.45*tail));
+        const gate=Math.round(m.gate*(.65+.65*o.trail)*(.8+.4*this.random()));
+        this.attack(origin.ch,k,Math.max(8,Math.min(65,vel)),true,gate,true);
+      }
+    }
+    const jitter=1+(this.random()*2-1)*.52*o.variation;
+    const ms=Math.max(150,m.interval/(.35+1.50*o.density)*(1+.85*pressure)*jitter);
+    this.particleTimer=this.schedule(()=>this.tick(),ms);
+  }
+  soundedOrSustained(n){return this.sounding.has(n)||this.sustained.has(n)||this.pedalParticles.has(n);}
+  releaseCloud(){
+    if(this.held.size||this.sustained.size)return;
+    this.deadline=this.now()+2200*this.opts.trail;
+    if(!this.opts.trail)this.stopParticles();
   }
   handle(d){
     const t=d[0]&240,ch=d[0]&15,n=d[1],v=d[2];
-    if(t===176){this.emit(d,false);return;}
+    if(t===176){
+      this.emit(d,false);
+      if(n===64){
+        if(v>=64){this.pedals.add(ch);for(const [k,owner] of this.sounding)if(owner.generated&&owner.ch===ch)this.pedalParticles.add(k);}
+        else{this.pedals.delete(ch);for(const [k,h] of [...this.sustained])if(h.ch===ch)this.sustained.delete(k);
+          if(!this.pedals.size)this.pedalParticles.clear();this.releaseCloud();}
+      }
+      return;
+    }
     if(t===144&&v){
-      this.held.set(n,{ch,v});
-      this.attack(ch,n,v);
-      if(this.opts.arp!=='off'&&!this.running){this.running=true;this.index=0;this.arpTimer=this.schedule(()=>this.tick(),30000/this.opts.bpm);}
+      if(!this.held.size&&!this.sustained.size&&this.now()>=this.deadline)this.memory.clear();
+      const h={ch,v};this.held.set(n,h);this.sustained.delete(n);this.memory.set(n,h);
+      if(this.memory.size>12)this.memory.delete(this.memory.keys().next().value);
+      this.attacks.push(this.now());this.attacks=this.attacks.filter(t=>this.now()-t<1000);
+      this.attack(ch,n,v);this.begin();
     }else if(t===128||t===144){
       const held=this.held.get(n);this.held.delete(n);
-      if(held&&!this.sounding.get(n)?.generated){this.off(n);this.echo(ch,n,held.v);}
-      if(!this.held.size)this.stopArp();
+      if(held&&!this.sounding.get(n)?.generated){
+        this.off(n);if(this.pedals.has(ch))this.sustained.set(n,held);this.echo(ch,n,held.v);
+      }
+      this.releaseCloud();
     }
   }
   reset(){
     for(const id of this.timers)this.cancel(id);this.timers.clear();
     for(const n of [...this.sounding.keys()])this.off(n);
-    this.held.clear();this.running=false;this.arpTimer=null;this.index=0;
+    this.held.clear();this.sustained.clear();this.pedals.clear();this.pedalParticles.clear();this.memory.clear();this.attacks=[];
+    this.particleTimer=null;this.deadline=0;
   }
 }
 
-// Simulated clock for the autonomous demo: no wall timers, same note collision rules.
+// The demo uses the identical engine with a deterministic clock and seed.
 export function creativePerformance(events,opts){
-  if(opts.arp==='off'&&!opts.echo)return events;
+  if(!PARTICLE_MODES[opts.particles]&&!opts.echo)return events;
   let now=0,id=0;const queue=new Map(),output=[];
   const fx=new CreativeMidi((d,generated)=>output.push({t:now,d,...(generated?{generated:true}:{})}),{
-    later:(fn,ms)=>{queue.set(++id,{id,fn,t:now+ms});return id;},cancel:i=>queue.delete(i)
+    now:()=>now,later:(fn,ms)=>{queue.set(++id,{id,fn,t:now+ms});return id;},cancel:i=>queue.delete(i)
   });
   fx.configure(opts);
   function flush(until){
@@ -290,6 +338,6 @@ export function creativePerformance(events,opts){
     }
   }
   for(const e of events){flush(e.t);now=e.t;fx.handle(e.d);}
-  flush(now+2000);fx.reset();
+  flush(now+3500);fx.reset();
   return output;
 }

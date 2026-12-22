@@ -76,10 +76,21 @@ footer{font-size:11px;color:#77857d;line-height:1.5}
   <div id="macroList"></div>
 </section>
 
+<section>
+  <div class="macros-head"><h2>Particules sensibles</h2></div>
+  <select id="particles" aria-label="Caractère des particules" style="width:100%;margin-bottom:10px">
+    <option value="off">Désactivées</option><option value="halo">Halo · notes suspendues</option><option value="rosee">Rosée · éclats cristallins</option><option value="remanence">Rémanence · échos lointains</option>
+  </select>
+  <div id="particleControls">
+    <label class="macro" for="particlePresence"><span class="macro-name">Présence</span><span class="macro-value" id="particlePresenceValue">65 %</span><input id="particlePresence" type="range" min="0" max="100" value="65"></label>
+    <label class="macro" for="particleDensity"><span class="macro-name">Densité</span><span class="macro-value" id="particleDensityValue">42 %</span><input id="particleDensity" type="range" min="0" max="100" value="42"></label>
+    <label class="macro" for="particleTrail"><span class="macro-name">Rémanence</span><span class="macro-value" id="particleTrailValue">45 %</span><input id="particleTrail" type="range" min="0" max="100" value="45"></label>
+    <label class="macro" for="particleVariation"><span class="macro-name">Liberté rythmique</span><span class="macro-value" id="particleVariationValue">65 %</span><input id="particleVariation" type="range" min="0" max="100" value="65"></label>
+  </div>
+  <p id="particleHint" class="status">Une constellation de notes discrètes autour de ton jeu.</p>
+</section>
 <details>
-  <summary>Jeu créatif · MIDI &amp; audio</summary>
-  <label for="arp">Arpège en surcouche · octave douce</label>
-  <select id="arp"><option value="off">Désactivé</option><option value="up">Montant</option><option value="down">Descendant</option><option value="updown">Aller-retour</option></select>
+  <summary>Échos et effets audio</summary>
   <label for="bpm">Tempo <span id="bpmValue">80 BPM</span></label>
   <input id="bpm" type="range" min="45" max="150" value="80">
   <label for="midiEcho">Écho MIDI après relâchement <span id="midiEchoValue">0 %</span></label>
@@ -133,7 +144,7 @@ footer{font-size:11px;color:#77857d;line-height:1.5}
 </details>
 
 <p id="error" role="alert"></p>
-<footer>V17 · Tout reste local. Le son vient du piano physique. En mode Yamaha, voix et feutre sont pilotés par MIDI. Aucun VSTi en jeu live. <a href="./mechanics/SOURCES.md">Crédits des mécaniques</a>.</footer>
+<footer>V18 · Tout reste local. Le son vient du piano physique. En mode Yamaha, voix et feutre sont pilotés par MIDI. Aucun VSTi en jeu live. <a href="./mechanics/SOURCES.md">Crédits des mécaniques</a>.</footer>
 </main>
 <script type="module">
 import {MasterLive,TextureLive,makeImpulse,resumeAudio} from './master-live.js';
@@ -164,7 +175,7 @@ const creative=new CreativeMidi((d,generated)=>{
   catch(e){error(e);native.stop();creative.reset();if(rec)stopRecord();update();}
 });
 function creativeOptions(){
-  return {arp:$('arp').value,bpm:Number($('bpm').value),echo:Number($('midiEcho').value)/100*.8};
+  return {particles:$('particles').value,presence:Number($('particlePresence').value)/100,density:Number($('particleDensity').value)/100,trail:Number($('particleTrail').value)/100,variation:Number($('particleVariation').value)/100,bpm:Number($('bpm').value),echo:Number($('midiEcho').value)/100*.8};
 }
 function audioParams(p){
   const felt=Number($('audioFelt').value)/100*p.intensity,room=$('reverbRoom').value;
@@ -173,10 +184,10 @@ function audioParams(p){
   return {...p,seconds,wet,cutoff:Math.min(p.cutoff,20000-6000*felt),wetCut:Math.min(p.wetCut,9000-5000*felt),air:p.air-2*felt, feltShape:felt,
     fxLevel:Number($('fxLevel').value)/100,delayTime:30/Number($('bpm').value),delayMix:Number($('audioDelay').value)/100};
 }
-for(const id of ['arp','bpm','midiEcho','audioDelay','reverbRoom','audioFelt','fxLevel']){
+for(const id of ['particles','particlePresence','particleDensity','particleTrail','particleVariation','bpm','midiEcho','audioDelay','reverbRoom','audioFelt','fxLevel']){
   $(id).oninput=()=>{
-    if(['arp','bpm','midiEcho'].includes(id))creative.configure(creativeOptions());
-    for(const n of ['bpm','midiEcho','audioDelay','audioFelt','fxLevel'])$(n+'Value').textContent=$(n).value+(n==='bpm'?' BPM':' %');
+    if(['particles','particlePresence','particleDensity','particleTrail','particleVariation','bpm','midiEcho'].includes(id))creative.configure(creativeOptions());
+    for(const n of ['particlePresence','particleDensity','particleTrail','particleVariation','bpm','midiEcho','audioDelay','audioFelt','fxLevel'])$(n+'Value').textContent=$(n).value+(n==='bpm'?' BPM':' %');
     acoustic.setParams(audioParams(params));syncTextures();stale();saveSoon();
   };
 }
@@ -987,8 +998,11 @@ function update(){
   $('sink').disabled=blocked||!canRouteAudio();
   $('chooseSink').hidden=!canRouteAudio()||!navigator.mediaDevices?.selectAudioOutput;
   $('chooseSink').disabled=blocked;
-  for(const id of ['arp','bpm','midiEcho','audioDelay','reverbRoom','audioFelt','fxLevel'])$(id).disabled=blocked;
-  $('creativeHint').textContent=native.active?'MIDI actif · arpège ou écho sur jeu direct. Audio : activer les FX.': 'MIDI créatif : mode Yamaha ou démo. Audio : FX ou rendu.';
+  for(const id of ['particles','particlePresence','particleDensity','particleTrail','particleVariation','bpm','midiEcho','audioDelay','reverbRoom','audioFelt','fxLevel'])$(id).disabled=blocked;
+  $('creativeHint').textContent=native.active?'MIDI actif · écho sur jeu direct. Audio : activer les FX.': 'MIDI créatif : mode Yamaha ou démo. Audio : FX ou rendu.';
+  const particleOn=$('particles').value!=='off';
+  $('particleControls').hidden=!particleOn;
+  $('particleHint').textContent=particleOn?(native.active?'Actif sur le Yamaha · écoute en jouant.':takeIsDemo?'Audible à la préparation du master.':'Connecte le Yamaha ou essaie la démo.'):'Une constellation de notes discrètes autour de ton jeu.';
   const aBlocked=blocked;
   $('ambienceFile').disabled=aBlocked;
   $('ambienceKind').disabled=aBlocked;
@@ -1023,7 +1037,7 @@ async function save(){
     const d=await db();
     await new Promise((ok,no)=>{
       const t=d.transaction('session','readwrite');
-      t.objectStore('session').put({take,duration,macros:readMacros(),takeIsDemo,takeNative,ambienceSettings:{kind:ambienceKind,level:ambienceLevel,enabled:ambienceEnabled},creativeSettings:Object.fromEntries(['arp','bpm','midiEcho','audioDelay','reverbRoom','audioFelt','fxLevel'].map(id=>[id,$(id).value]))},'last');
+      t.objectStore('session').put({take,duration,macros:readMacros(),takeIsDemo,takeNative,ambienceSettings:{kind:ambienceKind,level:ambienceLevel,enabled:ambienceEnabled},creativeSettings:Object.fromEntries(['particles','particlePresence','particleDensity','particleTrail','particleVariation','bpm','midiEcho','audioDelay','reverbRoom','audioFelt','fxLevel'].map(id=>[id,$(id).value]))},'last');
       t.oncomplete=ok;t.onerror=()=>no(t.error);t.onabort=()=>no(t.error);
     });
     d.close();
@@ -1044,8 +1058,8 @@ async function restore(){
     if(file?.blob)try{customBuffer=await decodeAmbience(file.blob);customName=file.name||'Enregistrement';$('ambienceKind').querySelector('[value="custom"]').disabled=false;$('ambienceKind').querySelector('[value="custom"]').textContent='Mon son · '+customName;}catch{}
     if(!r){update();return;}
     take=r.take||[];duration=r.duration||0;takeIsDemo=r.takeIsDemo===true;takeNative=r.takeNative||null;
-    for(const id of ['arp','bpm','midiEcho','audioDelay','reverbRoom','audioFelt','fxLevel'])if(r.creativeSettings?.[id]!=null)$(id).value=r.creativeSettings[id];
-    for(const n of ['bpm','midiEcho','audioDelay','audioFelt','fxLevel'])$(n+'Value').textContent=$(n).value+(n==='bpm'?' BPM':' %');
+    for(const id of ['particles','particlePresence','particleDensity','particleTrail','particleVariation','bpm','midiEcho','audioDelay','reverbRoom','audioFelt','fxLevel'])if(r.creativeSettings?.[id]!=null)$(id).value=r.creativeSettings[id];
+    for(const n of ['particlePresence','particleDensity','particleTrail','particleVariation','bpm','midiEcho','audioDelay','audioFelt','fxLevel'])$(n+'Value').textContent=$(n).value+(n==='bpm'?' BPM':' %');
     const oldVinyl=Number(r.creativeSettings?.vinyl)||0;
     const saved=r.ambienceSettings||{kind:oldVinyl>0?'vinyl':'off',level:oldVinyl/100||.50,enabled:oldVinyl>0};
     ambienceLevel=clamp(Number(saved.level)||0,0,1);$('ambienceLevel').value=Math.round(ambienceLevel*100);
