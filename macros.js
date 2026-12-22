@@ -7,7 +7,7 @@ export const MACROS = [
   {id: 'space', name: 'Espace', hint: 'Micros virtuels, largeur, profondeur'},
   {id: 'intensity', name: 'Intensité', hint: 'Original / augmentation acoustique'}
 ];
-export const DEFAULT_MACROS = {felt: 20, warmth: 50, mechanics: 25, resonance: 40, space: 50, intensity: 100};
+export const DEFAULT_MACROS = {felt: 50, warmth: 50, mechanics: 25, resonance: 40, space: 50, intensity: 100};
 export const NEUTRAL_MACROS = {felt: 0, warmth: 0, mechanics: 0, resonance: 0, space: 0, intensity: 100};
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -101,4 +101,96 @@ export function legacyMacros(settings = {}) {
   ];
   const p = presets[clamp(Number(settings.morphId) || 0, 0, 7)];
   return {felt: p[0], warmth: p[1], mechanics: p[2], resonance: p[3], space: p[4], intensity: 100};
+}
+
+
+// Yamaha CLP-825, trames éprouvées en live : Bank 108/0 (CFX) ou 108/6
+// (Bösendorfer), PC 0, CC74 et CC67. Aucun CC10 ni retour audio.
+export function yamahaVoice(voice = 'bosendorfer', ch = 0) {
+  if (!['cfx','bosendorfer'].includes(voice) || !Number.isInteger(ch) || ch < 0 || ch > 15 || ch === 9) throw Error('Voix/canal Yamaha invalide.');
+  return [[176|ch,0,108],[176|ch,32,voice==='bosendorfer'?6:0],[192|ch,0]];
+}
+export function nativeSettings(params) {
+  const f = clamp(params.macros.felt * params.intensity, 0, 1);
+  return {felt:f, brightness:Math.round(64-48*f), soft:f>=.6?127:0};
+}
+export function nativeVelocity(v, felt, softness = .35) {
+  const f=clamp(felt,0,1)*clamp(softness,0,1);
+  return Math.max(1,Math.min(127,Math.round(v*Math.pow(v/127,.3*f)*(1-.25*f))));
+}
+export function nativePerformance(events, config) {
+  const ch=config.channel, source=config.source, state=nativeSettings(config.params);
+  return events.flatMap(e=>{
+    const d=e.d,t=d[0]&240;
+    if((d[0]&15)!==source)return [];
+    if(t===144&&d[2]>0)return [{t:e.t,d:[144|ch,d[1],nativeVelocity(d[2],state.felt)]}];
+    if(t===128||(t===144&&!d[2]))return [{t:e.t,d:[128|ch,d[1],0]}];
+    if(t===176&&[64,66,67].includes(d[1]))return [{t:e.t,d:[176|ch,d[1],d[1]===67?Math.max(d[2],state.soft):d[2]]}];
+    return [];
+  });
+}
+export class YamahaLive {
+  constructor(now=()=>performance.now()){
+    this.now=now;this.output=null;this.active=false;this.needsLocalOn=false;this.notes=new Set();this.echo=new Map();this.last=new Map();this.physicalSoft=0;
+  }
+  send(data,echo=false){
+    if(this.output?.state!=='connected')throw Error('Sortie MIDI Yamaha indisponible.');
+    this.output.send(data);
+    if(echo){this.echo.set(data.join(','),this.now());if(this.echo.size>256)this.echo.delete(this.echo.keys().next().value);}
+  }
+  cc(n,v,ch=this.channel,dedup=false){
+    const key=ch*128+n;
+    if(dedup&&this.last.get(key)===v)return;
+    this.send([176|ch,n,v],true);this.last.set(key,v);
+  }
+  start(out,voice,source,channel,params){
+    if(this.active||this.needsLocalOn)throw Error('Rétablis le clavier autonome avant de reconnecter.');
+    if(!Number.isInteger(source)||source<0||source>15)throw Error('Canal source invalide.');
+    const bank=yamahaVoice(voice,channel);
+    this.output=out;this.voice=voice;this.source=source;this.channel=channel;
+    this.last.clear();this.echo.clear();this.notes.clear();this.physicalSoft=0;
+    try{
+      bank.forEach(d=>this.send(d));
+      this.needsLocalOn=true;this.cc(122,0,0);
+      this.active=true;this.set(params);
+    }catch(e){this.stop();throw e;}
+  }
+  set(params){
+    this.state=nativeSettings(params);
+    if(!this.active)return;
+    this.cc(74,this.state.brightness,this.channel,true);
+    this.cc(67,Math.max(this.physicalSoft,this.state.soft),this.channel,true);
+  }
+  receive(d){
+    if(!this.active||d.length!==3||d[0]>=240||(d[0]&15)!==this.source)return false;
+    const t=d[0]&240,key=d.join(','),when=this.echo.get(key);
+    if(when!==undefined&&this.now()-when<4){this.echo.delete(key);return false;}
+    if(t===144&&d[2]>0){
+      this.send([144|this.channel,d[1],nativeVelocity(d[2],this.state.felt)],true);this.notes.add(d[1]);return true;
+    }
+    if(t===128||(t===144&&!d[2])){
+      if(this.notes.delete(d[1]))this.send([128|this.channel,d[1],0],true);
+      return true;
+    }
+    if(t===176&&[64,66,67].includes(d[1])){
+      if(d[1]===67){this.physicalSoft=d[2];this.cc(67,Math.max(d[2],this.state.soft),this.channel,true);}
+      else this.cc(d[1],d[2]);
+      return true;
+    }
+    return false;
+  }
+  stop(){
+    this.active=false;
+    const out=this.output, ch=this.channel;
+    if(out?.state==='connected'){
+      const safe=d=>{try{this.send(d);return true;}catch{return false;}};
+      if(this.needsLocalOn){
+        for(const n of this.notes)safe([128|ch,n,0]);
+        for(const [cc,v] of [[64,0],[66,0],[123,0],[120,0],[74,64],[67,0]])safe([176|ch,cc,v]);
+        if(safe([176,122,127]))this.needsLocalOn=false;
+      }
+    }
+    this.notes.clear();this.last.clear();this.echo.clear();this.physicalSoft=0;
+    return !this.needsLocalOn;
+  }
 }

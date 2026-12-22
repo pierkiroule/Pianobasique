@@ -2,7 +2,7 @@
 
 Un piano. Un O•°. Une infinité de nuances.
 
-PWA autonome, sans serveur audio ni VSTi. Le timbre choisi sur le piano physique est conservé : le MIDI ne fait que capter le jeu et les pédales, et l'augmentation acoustique reste un traitement audio. Aucune voix n'est sélectionnée, aucun instrument n'est ajouté.
+PWA autonome sans VSTi en jeu live. Le mode Yamaha (par défaut) pilote directement le moteur sonore du Clavinova par MIDI. Le mode Clavier direct / effets USB reste disponible dans Connexion avancée.
 
 ## Une seule vue
 
@@ -16,41 +16,36 @@ Chaque curseur est une macro : il pilote plusieurs paramètres audio et MIDI à 
 
 | Curseur | Sous le capot |
 | --- | --- |
-| **Feutre** | Atténue les aigus (passe-bas progressif), ajoute l'attaque fibreuse procédurale, adoucit la démo, décale la texture vers le feutre |
+| **Feutre** | Pilote CC74, vélocité et CC67 en mode Yamaha ; atténue les aigus (passe-bas progressif), ajoute l'attaque fibreuse procédurale, adoucit la démo, décale la texture vers le feutre |
 | **Chaleur** | Relève les graves (low-shelf), enrichit le bas-médium, réchauffe la teinte du O•°, ouvre légèrement le filtre |
 | **Mécaniques** | Monte le bus marteaux / relâchements / pédales et la densité de grains procéduraux, sur des échantillons Salamander réels |
 | **Résonance** | Allonge la réponse impulsionnelle (1,1 à 3,5 s), élargit le retour wet, envoie CC91 au moteur du piano |
 | **Espace** | Élargit la matrice mid/side, ajoute un délai Haas court sur le côté, ouvre les azimuts binauriaux, envoie CC93 |
-| **Intensité** | Mélange piano original / augmentation, à 100 % par défaut ; à 0 %, le piano est strictement intact |
+| **Intensité** | Mélange piano original / augmentation, à 100 % par défaut ; à 0 %, la morphose est neutre (voix MIDI sélectionnée en mode Yamaha) |
 
 Les paramètres sont bornés (`macros.js`) : pas de saturation, pas de déséquilibre fréquentiel, pas de filtre résonant agressif.
 
 ## Actions
 
-- **Connecter mon piano** : MIDI puis USB audio, sélection automatique des ports Yamaha/Clavinova, du canal stéréo et de la sortie.
+- **Connecter mon piano** : pont MIDI Yamaha, sans demande audio ; capture USB facultative, mode USB historique disponible.
 - **Essayer sans piano** : démo autonome, huit échantillons de piano originaux, aucun accès MIDI ou USB.
 - **Enregistrer / Arrêter** : prise MIDI et capture PCM du piano.
 - **Écouter** : rendu augmenté de la prise, avec bascule Original / Augmenté.
 - **Révéler 360°** : rendu binaural HRTF guidé par les registres MIDI.
 - **Exporter** : WAV 24 bits, mastering automatique appliqué si nécessaire.
 
-## Connexion plug-and-play
+## Yamaha live — CLP-825
 
-1. Local Control ON sur le piano.
-2. Brancher l'USB, toucher **Connecter mon piano**, autoriser MIDI puis l'entrée audio.
-3. Jouer quelques notes, puis rester silencieux.
+Validé à l'oreille sur le CLP-825 : Bösendorfer, canal 1, feutre 50 %, stéréo équilibrée. Les mêmes trames sont maintenant intégrées :
+- Banque 108, LSB 6 pour Bösendorfer (défaut), LSB 0 pour CFX Grand ; programme 1 (octet 0).
+- Local Control OFF pendant le pont MIDI, note et pédales 64/66/67 retransmises sur le canal choisi.
+- Feutre CC74 de 64 à 16, vélocités adoucies avec la courbe éprouvée, pédale douce CC67 automatique à 60 % ; Intensité module le feutre.
+- Aucun panoramique CC10, aucune réinjection audio, aucun message système retransmis ; déduplication des CC.
+- Retour clavier natif, changement de configuration et fermeture tentent de rétablir Local Control ON. Une coupure USB brutale peut empêcher le retour : reconnecter le même port ou réactiver Local Control manuellement (DEMO/SONG + PIANO/VOICE + B3 sur le CLP-825).
 
-Le test anti-larsen se lance seul après le silence : un bref signal à 997 Hz est émis, et le retour est mesuré sur l'entrée USB. Si un retour est détecté, les effets restent coupés et l'application demande de désactiver l'Audio Loopback. Sinon, les effets s'activent automatiquement. La seule intervention humaine restante est de jouer quelques notes, puis de se taire.
+Le bouton Connecter mon piano active le mode Yamaha après identification des ports. Pour enregistrer l'audio, activer explicitement Capture audio USB : aucun monitoring. Les prises MIDI conservent les notes originales et les réglages natifs de la prise, utilisés lors d'une relecture matérielle. L'export MIDI reste une performance brute. Le WAV et la révélation 360° nécessitent une capture USB ; le traitement hors ligne s'ajoute à la capture native. La référence audio est la capture du piano telle qu'elle a été jouée, pas un feutre inversé.
 
-Les réglages techniques sont masqués dans **Connexion avancée** et ne servent qu'en cas d'ambiguïté (plusieurs entrées, plusieurs sorties). Une entrée de type microphone n'est jamais choisie automatiquement.
-
-## Ce qui reste intact
-
-- Aucun Bank Select ni Program Change n'est envoyé : la voix physique n'est jamais modifiée.
-- En jeu réel, le son direct du piano n'est pas traité par le navigateur. Seul le retour USB réverbéré est ajouté, en wet-only, sans réinjection dry : aucune latence ajoutée sur le jeu.
-- Les aigus ne peuvent pas être retirés du signal direct par une couche additive. Le Feutre agit donc sur le retour wet et, hors ligne, sur l'intégralité de la capture.
-- Aucune note instrumentale générée : les mécaniques sont des bruits non hauteurs, les textures sont des grains de bruit, pas un synthétiseur.
-- Aucun VSTi, aucun serveur, aucune dépendance.
+Les autres nuances (Chaleur, Mécaniques, Résonance, Espace) sont réservées au traitement audio hors ligne dans ce mode. Le mode historique Clavier direct / effets USB conserve Local Control ON et son test anti-larsen, en wet-only. Il n'envoie pas de sélection de voix. Les commandes natives restent expérimentales sur d'autres modèles Yamaha. 
 
 ## Moteur
 
@@ -72,7 +67,7 @@ Cinq échantillons Ogg mono (environ 42 Ko) : mécaniques réelles Salamander Gr
 node tests/macros.test.mjs && node tests/midi.test.mjs && node tests/live.test.mjs && node tests/spatial.test.mjs && node tests/demo.test.mjs && node tests/matter.test.mjs
 ```
 
-Les tests couvrent les bornes et la monotonicité des six macros, l'absence de sélection de voix, le graphe wet-only, les micros virtuels, la capture PCM, la démo autonome, les exports WAV/SMF et le cache PWA.
+Les tests couvrent les bornes et la monotonicité des six macros, la sélection documentée des voix Yamaha uniquement en mode natif, le graphe wet-only, les micros virtuels, la capture PCM, la démo autonome, les exports WAV/SMF et le cache PWA.
 
 ## Limites assumées
 
@@ -83,4 +78,5 @@ Les tests couvrent les bornes et la monotonicité des six macros, l'absence de s
 
 ## PWA
 
-GitHub Pages, déployé depuis `main`. Cache `pianobasique-o-v7` : toute modification d'asset impose de changer ce nom pour rafraîchir les installations existantes. Les prises sont conservées dans IndexedDB ; les sessions enregistrées avec l'ancienne interface sont relues et converties en macros.
+GitHub Pages, déployé depuis `main`. Cache `pianobasique-o-v9` : toute modification d'asset impose de changer ce nom pour rafraîchir les installations existantes. Les prises sont conservées dans IndexedDB ; les sessions enregistrées avec l'ancienne interface sont relues et converties en macros.
+

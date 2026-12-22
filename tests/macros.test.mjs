@@ -75,3 +75,33 @@ for(const x of MACROS)assert.ok(legacy2[x.id]>=0&&legacy2[x.id]<=100);
 assert.equal(legacy2.intensity,100);
 assert.deepEqual(legacyMacros({morphId:99}),legacyMacros({morphId:7}),'Index hors plage borné');
 console.log('Macros : bornes, monotonicité, CC sûrs, O•° et compatibilité des prises : OK');
+
+
+// Reproduction des trames confirmées par le CLP-825 : pas de pan ni de chorus.
+const {YamahaLive,yamahaVoice,nativeSettings,nativeVelocity,nativePerformance}=m;
+assert.deepEqual(yamahaVoice('bosendorfer'),[[176,0,108],[176,32,6],[192,0]]);
+assert.deepEqual(yamahaVoice('cfx'),[[176,0,108],[176,32,0],[192,0]]);
+assert.throws(()=>yamahaVoice('cfx',9));
+const p50=acousticParams({felt:50,intensity:100}),p100=acousticParams({felt:100,intensity:100});
+assert.deepEqual(nativeSettings(p50),{felt:.5,brightness:40,soft:0});
+assert.deepEqual(nativeSettings(p100),{felt:1,brightness:16,soft:127});
+assert.equal(nativeSettings(acousticParams({felt:100,intensity:0})).brightness,64);
+assert.equal(nativeVelocity(100,0),100);
+assert.ok(nativeVelocity(100,1)<100);
+let now=0;
+const sent=[],out={state:'connected',send:d=>sent.push([...d])},bridge=new YamahaLive(()=>now);
+bridge.start(out,'bosendorfer',0,0,p50);
+assert.deepEqual(sent,[[176,0,108],[176,32,6],[192,0],[176,122,0],[176,74,40],[176,67,0]]);
+bridge.set(p50);assert.equal(sent.length,6,'Pas de CC redondant');
+now=10;bridge.receive([144,60,90]);assert.deepEqual(sent.at(-1),[144,60,nativeVelocity(90,.5)]);
+assert.equal(bridge.receive(sent.at(-1)),false,'Écho immédiat filtré');
+now=20;bridge.receive([176,64,127]);assert.deepEqual(sent.at(-1),[176,64,127]);
+now=30;bridge.receive([176,66,127]);assert.deepEqual(sent.at(-1),[176,66,127]);
+bridge.set(p100);assert.deepEqual(sent.slice(-2),[[176,74,16],[176,67,127]]);
+bridge.receive([176,10,0]);assert.ok(!sent.some(d=>d[0]===176&&d[1]===10));
+assert.equal(bridge.stop(),true);assert.ok(sent.some(d=>d[0]===128&&d[1]===60));assert.deepEqual(sent.at(-1),[176,122,127]);
+bridge.start(out,'cfx',0,1,p50);out.state='disconnected';assert.equal(bridge.stop(),false);assert.equal(bridge.needsLocalOn,true);
+out.state='connected';assert.equal(bridge.stop(),true);assert.deepEqual(sent.at(-1),[176,122,127]);
+const replay=nativePerformance([{t:0,d:[144,60,90]},{t:100,d:[176,66,127]},{t:200,d:[128,60,0]},{t:300,d:[176,10,0]}],{source:0,channel:1,params:p100});
+assert.deepEqual(replay,[{t:0,d:[145,60,nativeVelocity(90,1)]},{t:100,d:[177,66,127]},{t:200,d:[129,60,0]}]);
+console.log('Yamaha Live : banques, stéréo sans CC10, feutre, pédales, échos, restauration et relecture : OK');

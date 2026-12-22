@@ -25,16 +25,17 @@ assert.ok(bytes<200000,'Banque de démo légère');
 
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 assert.match(html,/if\(takeIsDemo\)\{[\s\S]{0,200}?renderDemo\(sounding\(events\),events,params\)/,'Démo sans piano');
-assert.match(html,/takeIsDemo=true;take=\[\];duration=8000/);
+assert.match(html,/takeIsDemo=true;takeNative=null;take=\[\];duration=8000/);
 assert.match(html,/capturePiano\(events\)/,'Parcours réel séparé');
 assert.match(html,/demoAcoustics\(dry,events,\{space:'natural',params/,'Traitement identique en démo et en réel');
 
 const sw=readFileSync(new URL('../sw.js',import.meta.url),'utf8');
 assert.match(sw,/demo-samples/);
 assert.match(sw,/macros\.js/);
-assert.match(sw,/pianobasique-o-v8/,'Cache PWA versionné');
+assert.match(sw,/pianobasique-o-v9/,'Cache PWA versionné');
 assert.match(code,/OfflineAudioContext/);
 assert.match(code,/virtualMics/);
 assert.match(code,/dryCut/,'Le feutre agit aussi sur la démo hors ligne');
 assert.ok(!code.includes('requestMIDIAccess')&&!code.includes('getUserMedia'),'Démo isolée du MIDI et de l’USB');
 console.log('Démo autonome : banque Ogg, feutre, zones, cache PWA et traitement complet : OK ('+bytes+' octets)');
+
