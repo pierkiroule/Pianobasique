@@ -1,5 +1,5 @@
 import {PianoMatter} from './matter.js';
-import {wetSpace, virtualMics, adaptiveWet, ambienceGain, delayTaps, vinylGrain, vinylTick} from './spatial.js';
+import {wetSpace, virtualMics, fxLevels, ambienceGain, delayTaps, vinylGrain, vinylTick} from './spatial.js';
 // Native instrument, wet-only USB return, separately gated MIDI-triggered mechanics.
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const DEFAULTS = {wet: .2, wetCut: 6000, lowShelf: 0, air: 0, seconds: 2, intensity: 1, width: 1, spread: 50, matter: {}};
@@ -14,7 +14,11 @@ export function makeImpulse(c, seconds = 2.2) {
       lp = .58 * lp + .42 * (seed / 2147483648);
       a[i] = lp * Math.exp(-6.9 * i / n);
     }
-    for (const [ms, amp] of [[35, .95], [57, .7], [89, .52], [127, .36]]) {
+    // Explicit, sample-rate independent energy; no hidden Convolver normalization.
+    let energy=0;for(const x of a)energy+=x*x;
+    const gain=.72/Math.sqrt(Math.max(energy,1e-12));
+    for(let i=0;i<n;i++)a[i]*=gain;
+    for (const [ms, amp] of [[35, .26], [57, .18], [89, .13], [127, .09]]) {
       const i = Math.round(c.sampleRate * (ms + ch * 11) / 1000);
       if (i < n) a[i] += amp * (ch === 0 ? 1 : .85);
     }
@@ -94,27 +98,36 @@ export class MasterLive {
       this.lp = c.createBiquadFilter(); this.lp.type = 'lowpass'; this.lp.frequency.value = p.wetCut;
       this.bass = c.createBiquadFilter(); this.bass.type = 'lowshelf'; this.bass.frequency.value = 180; this.bass.gain.value = p.lowShelf * .7;
       this.air = c.createBiquadFilter(); this.air.type = 'highshelf'; this.air.frequency.value = 6500; this.air.gain.value = p.air * .6;
-      const verb = c.createConvolver(); verb.buffer = makeImpulse(c, p.seconds);
+      const verb = c.createConvolver(); verb.normalize=false; verb.buffer = makeImpulse(c, p.seconds);
       this.irSeconds = p.seconds;
       this.wet = c.createGain(); this.wet.gain.value = 0;
+      // Gain staging: wet and finite delay reach a shared limiter AFTER their faders.
+      // No direct source -> destination connection. The final gate is fail-closed.
       const limiter = c.createDynamicsCompressor();
-      limiter.threshold.value = -24; limiter.ratio.value = 12; limiter.knee.value = 6; limiter.attack.value = .003; limiter.release.value = .15;
+      limiter.threshold.value = -9; limiter.ratio.value = 8; limiter.knee.value = 6; limiter.attack.value = .003; limiter.release.value = .15;
+      this.returnGate=c.createGain();this.returnGate.gain.value=0;
+      const ceiling=c.createWaveShaper();const curve=new Float32Array(4097);
+      for(let i=0;i<curve.length;i++){const x=2*i/(curve.length-1)-1,a=Math.abs(x);curve[i]=Math.sign(x)*(a<=.78?a:.78+.14*Math.tanh((a-.78)/.14));}
+      ceiling.curve=curve;
+      limiter.connect(ceiling).connect(this.returnGate).connect(c.destination);
+      this.outputMeters=[c.createAnalyser(),c.createAnalyser()];
+      const meterSplit=c.createChannelSplitter(2);this.returnGate.connect(meterSplit);
+      this.meterData=new Float32Array(1024);
+      this.outputMeters.forEach((meter,i)=>{meter.fftSize=1024;meterSplit.connect(meter,i);});
       this.mics = virtualMics(c, p);
       this.node.connect(hp).connect(this.lp).connect(this.bass).connect(this.air).connect(verb);
       this.verb = verb; this.limiter = limiter;
       wetSpace(c, verb, this.mics.input, this.mode);
-      this.mics.output.connect(limiter);
-      limiter.connect(this.wet).connect(c.destination);
+      this.mics.output.connect(this.wet).connect(limiter);
       this.delayGate=c.createGain();this.delayGate.gain.value=0;
-      const delayLimiter=c.createDynamicsCompressor();delayLimiter.threshold.value=-24;delayLimiter.ratio.value=12;
-      this.delay=delayTaps(c,this.node,delayLimiter,p.delayTime||.375);
-      delayLimiter.connect(this.delayGate).connect(c.destination);
-      this.vinylGate=c.createGain();this.vinylGate.gain.value=0;this.vinylGate.connect(c.destination);
+      this.delay=delayTaps(c,this.node,this.delayGate,p.delayTime||.375);
+      this.delayGate.connect(limiter);
+      this.vinylGate=c.createGain();this.vinylGate.gain.value=0;this.vinylGate.connect(limiter);
       this.vinylBuffer=null;this.vinylNext=0;
-      this.matterGain = c.createGain(); this.matterGain.gain.value = 0; this.matterGain.connect(c.destination);
+      this.matterGain = c.createGain(); this.matterGain.gain.value = 0; this.matterGain.connect(limiter);
       this.ambientGain = c.createGain(); this.ambientGain.gain.value=0;
       const ambientHP=c.createBiquadFilter(); ambientHP.type='highpass'; ambientHP.frequency.value=85;
-      this.ambientGain.connect(ambientHP).connect(c.destination);
+      this.ambientGain.connect(ambientHP).connect(limiter);
       this.matter = new PianoMatter(c, this.matterGain, p);
       void this.matter.prepare().catch(() => {});
       this.node.port.onmessage = ({data}) => this.message(data);
@@ -180,8 +193,8 @@ export class MasterLive {
       osc.connect(gain).connect(c.destination);
       const t = c.currentTime;
       gain.gain.setValueAtTime(0, t);
-      gain.gain.linearRampToValueAtTime(.012, t + .04);
-      gain.gain.setValueAtTime(.012, t + .34);
+      gain.gain.linearRampToValueAtTime(.025, t + .04);
+      gain.gain.setValueAtTime(.025, t + .34);
       gain.gain.linearRampToValueAtTime(0, t + .38);
       osc.start(t);
       osc.stop(t + .4);
@@ -213,9 +226,9 @@ export class MasterLive {
     const p = this.params || DEFAULTS, t = performance.now();
     this.notes = this.notes.filter(n => t - n.t < 1800);
     const density = this.notes.length, level = this.last?.rms || 0;
-    const gain = adaptiveWet(p.wet,density,level,true);
+    const gain = fxLevels(p,density,level,true);
     const now=this.c.currentTime;
-    this.delayGate?.gain.setTargetAtTime((p.delayMix||0)*p.intensity*.16/(1+density*.025+level*3),now,.08);
+    this.delayGate?.gain.setTargetAtTime(gain.delay,now,.08);
     if(this.vinylGate){
       this.vinylGate.gain.setTargetAtTime((p.vinyl||0)*p.intensity/(1+density*.12+level*6),now,.07);
       if(p.vinyl>0&&p.intensity>0){
@@ -225,7 +238,7 @@ export class MasterLive {
     }
     this.ambientGain?.gain.setTargetAtTime(ambienceGain(this.ambienceLevel*p.intensity,density,level),this.c.currentTime,.25);
     if (this.matterGain) this.matterGain.gain.setTargetAtTime(p.intensity > 0 ? 1 : 0, this.c.currentTime, .03);
-    this.wet.gain.setTargetAtTime(gain, this.c.currentTime, .25);
+    this.wet.gain.setTargetAtTime(gain.wet, this.c.currentTime, .25);
     this.lp.frequency.setTargetAtTime(p.wetCut - Math.min(p.wetCut * .35, density * 120), this.c.currentTime, .3);
   }
 
@@ -235,9 +248,21 @@ export class MasterLive {
     this.mode = mode;
   }
 
+  async awaitFreshSignal(){
+    const generation=this.generation,start=performance.now();
+    // A native confirm dialog can suspend main-thread messages. Wait for new
+    // measurements rather than bypassing the watchdog or reporting false success.
+    for(let i=0;i<15;i++){
+      await wait(80);
+      if(!this.active||!this.verified||generation!==this.generation)throw Error('Test interrompu.');
+      if(performance.now()-start>=120&&this.lastStatsAt>start&&performance.now()-this.lastStatsAt<250)return;
+    }
+    throw Error('Aucune mesure USB fraîche après confirmation.');
+  }
   enable() {
     if (!this.active || !this.verified || this.scanning) throw Error('Test anti-boucle requis.');
     this.enabled = true;
+    this.returnGate?.gain.setTargetAtTime(1,this.c.currentTime,.12);
     this.startAmbience();
     this.adapt();
   }
@@ -258,8 +283,20 @@ export class MasterLive {
     if(this.ambientSource){try{this.ambientSource.stop();}catch{}this.ambientSource.disconnect();this.ambientSource=null;}
   }
 
+  meter(){
+    let out=0;
+    for(const a of this.outputMeters||[]){
+      a.getFloatTimeDomainData(this.meterData);
+      let energy=0;for(const x of this.meterData)energy+=x*x;
+      out=Math.max(out,Math.sqrt(energy/this.meterData.length));
+    }
+    const input=this.last?.rms||0;
+    return {input,output:this.enabled?out:0};
+  }
+
   mute() {
     this.enabled = false;
+    if(this.returnGate){this.returnGate.gain.cancelScheduledValues(this.c.currentTime);this.returnGate.gain.value=0;}
     for(const g of [this.delayGate,this.vinylGate])if(g){g.gain.cancelScheduledValues(this.c.currentTime);g.gain.value=0;}
     this.vinylNext=0;
     this.matter?.stop();
@@ -333,6 +370,7 @@ export class MasterLive {
     const c = this.c;
     this.matter = null;
     this.matterGain = null;
+    this.returnGate=null;this.outputMeters=null;this.meterData=null;this.outputLabel=null;
     this.delay=null;this.delayGate=null;this.vinylGate=null;this.vinylBuffer=null;
     this.ambientGain=null;
     this.mics = null;
