@@ -27,12 +27,12 @@ const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 assert.match(html,/if\(takeIsDemo\)\{[\s\S]{0,200}?renderDemo\(sounding\(events\),events,params\)/,'Démo sans piano');
 assert.match(html,/takeIsDemo=true;takeNative=null;take=\[\];duration=8000/);
 assert.match(html,/capturePiano\(events\)/,'Parcours réel séparé');
-assert.match(html,/demoAcoustics\(dry,events,\{space:'natural',params/,'Traitement identique en démo et en réel');
+assert.match(html,/demoAcoustics\(source,events,\{space:'natural',params/,'Traitement identique en démo et en réel');
 
 const sw=readFileSync(new URL('../sw.js',import.meta.url),'utf8');
 assert.match(sw,/demo-samples/);
 assert.match(sw,/macros\.js/);
-assert.match(sw,/pianobasique-o-v16/,'Cache PWA versionné');
+assert.match(sw,/pianobasique-o-v17/,'Cache PWA versionné');
 assert.match(code,/OfflineAudioContext/);
 assert.match(code,/virtualMics/);
 assert.match(code,/dryCut/,'Le feutre agit aussi sur la démo hors ligne');
