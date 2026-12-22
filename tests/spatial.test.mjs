@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const code=readFileSync(new URL('../spatial.js',import.meta.url),'utf8');
-const {virtualMics,wetSpace,adaptiveWet,fxLevels,stereoStats,makeLoop,ambienceGain,delayTaps,vinylTimes,vinylGrain}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+const {virtualMics,wetSpace,adaptiveWet,fxLevels,stereoStats,makeLoop,ambienceGain,delayTaps,makeAmbiencePreset}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
 const links=[],gains=[];
 const mk=()=>({gain:{value:0},connect(to,out,input){links.push([this,to,out,input]);return to;}});
 const ctx={createGain:()=>{const n=mk();gains.push(n);return n;},createChannelSplitter:mk,createChannelMerger:mk};
@@ -30,8 +30,8 @@ assert.equal(stereoStats(fake([1,0],[.2,.3])).clips,1);
 assert.equal(stereoStats(fake([0,0],[0,0])).state,'silence');
 const c={createBuffer:(ch,n)=>fake(...Array.from({length:ch},()=>new Float32Array(n)))};
 const a=makeLoop(c,fake(Array.from({length:100},(_,i)=>Math.sin(i*.1)*.5),Array(100).fill(.1)));
-assert.equal(a.length,95);assert.equal(a.numberOfChannels,2);
-assert.ok(Math.abs(a.getChannelData(0)[0]-a.getChannelData(0)[94])<.1,'Jointure lissée');
+assert.equal(a.length,75);assert.equal(a.numberOfChannels,2);
+assert.ok(Math.abs(a.getChannelData(0)[0]-a.getChannelData(0)[74])<.1,'Jointure lissée');
 assert.ok(ambienceGain(1,10,.1)<ambienceGain(1,0));assert.equal(ambienceGain(0,0),0);
 assert.ok(!/createPanner|renderOrizon/.test(code));
 assert.ok(!code.slice(code.indexOf('function virtualMics'),code.indexOf('function wetSpace')).includes('createDelay'),'No delay in stereo width');
@@ -42,5 +42,13 @@ const source=dn(),sink=dn(),delay=delayTaps(dc,source,sink,.375);
 assert.deepEqual(ds.map(n=>n.delayTime.value),[.375,.75,1.125]);
 assert.ok(!dlinks.some(([a,b])=>a===source&&b===sink));
 delay.update(.5);assert.deepEqual(ds.map(n=>n.delayTime.value),[.5,1,1.5]);
-const ticks=vinylTimes(30);assert.ok(ticks.length>=3&&ticks.every((v,i)=>!i||v-ticks[i-1]>=3.5));
+assert.throws(()=>makeLoop(c,fake(Array(100).fill(0))),/silencieux/);
+const presetCtx={createBuffer:(ch,n,rate)=>({...fake(...Array.from({length:ch},()=>new Float32Array(n))),sampleRate:rate})};
+for(const kind of ['rain','vinyl']){
+ const b=makeAmbiencePreset(presetCtx,kind);assert.equal(b.numberOfChannels,2);
+ const stats=stereoStats(b);assert.equal(stats.state,'stéréo');assert.equal(stats.clips,0);
+ assert.ok(b.getChannelData(0).some(x=>Math.abs(x)>.01));
+ assert.ok(b.getChannelData(0).every(x=>Number.isFinite(x)&&Math.abs(x)<=.581));
+}
+assert.ok(ambienceGain(.5,0)>ambienceGain(.35,0));
 console.log('Stéréo : matrice sans délai, diagnostic mono, texture importée, gain adaptatif : OK');
