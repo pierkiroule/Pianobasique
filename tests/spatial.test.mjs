@@ -52,3 +52,5 @@ for(const kind of ['rain','vinyl']){
 }
 assert.ok(ambienceGain(.5,0)>ambienceGain(.35,0));
 console.log('Stéréo : matrice sans délai, diagnostic mono, texture importée, gain adaptatif : OK');
+
+assert.ok(ambienceGain(.5,100,.9)>=.5*ambienceGain(.5,0),'Ducking borné à -6 dB');
