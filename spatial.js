@@ -48,27 +48,74 @@ export function stereoStats(buffer){
   const state=peak<.0001?'silence':Math.abs(balance)>18?'déséquilibrée':buffer.numberOfChannels<2||side<.015?'mono':correlation<-.2?'phase suspecte':'stéréo';
   return {state,peak,clips,side,balance,correlation};
 }
-// Crossfade the tail into the head; only imported recorded audio is used.
-export function makeLoop(c,buffer){
-  const n=buffer.length,fade=Math.min(Math.floor(n/4),Math.round(buffer.sampleRate*.05));
+// A single normalized, seamless ambience bed for generated presets and imported recordings.
+export function makeLoop(c,buffer,targetRms=.12){
+  const n=buffer.length,fade=Math.min(Math.floor(n/4),Math.round(buffer.sampleRate*.25));
   if(fade<1)throw Error('Texture trop courte.');
   const out=c.createBuffer(Math.min(2,buffer.numberOfChannels),n-fade,buffer.sampleRate);
-  let peak=0;
+  let peak=0,energy=0;
   for(let ch=0;ch<out.numberOfChannels;ch++){
     const src=buffer.getChannelData(ch),dst=out.getChannelData(ch);
+    let mean=0;for(let i=0;i<src.length;i++)mean+=src[i];mean/=src.length;
     for(let i=0;i<dst.length;i++){
-      const x=i<fade?src[n-fade+i]*(1-i/fade)+src[i]*(i/fade):src[i];
-      dst[i]=x;peak=Math.max(peak,Math.abs(x));
+      const x=(i<fade?src[n-fade+i]*(1-i/fade)+src[i]*(i/fade):src[i])-mean;
+      dst[i]=x;peak=Math.max(peak,Math.abs(x));energy+=x*x;
     }
   }
-  const scale=peak>.0001?Math.min(3,.65/peak):1;
+  const rms=Math.sqrt(energy/(out.numberOfChannels*out.length));
+  if(peak<.0001||rms<.00002)throw Error('Fichier silencieux.');
+  const scale=Math.min(8,.58/peak,targetRms/rms);
   for(let ch=0;ch<out.numberOfChannels;ch++){
     const a=out.getChannelData(ch);for(let i=0;i<a.length;i++)a[i]*=scale;
   }
   return out;
 }
+// Generated beds, not field recordings. No impulses triggered by piano notes.
+export function makeAmbiencePreset(c,kind){
+  if(!['rain','vinyl'].includes(kind))throw Error('Ambiance inconnue.');
+  const sr=24000,n=sr*24,b=c.createBuffer(2,n,sr);
+  for(let ch=0;ch<2;ch++){
+    let seed=10571+ch*8047,slow=0,mid=0,prev=0;
+    const a=b.getChannelData(ch);
+    const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)|0;return seed/2147483648;};
+    for(let i=0;i<n;i++){
+      const white=rand();slow=.992*slow+.008*white;mid=.77*mid+.23*white;
+      const wash=mid-slow;
+      const motion=.9+.1*Math.sin(2*Math.PI*i/(sr*(7.1+ch*.8)));
+      a[i]=kind==='rain'?(wash*.50+(white-mid)*.045)*motion:wash*.16+(white-prev)*.015;
+      prev=white;
+    }
+    // A few very soft, rounded vinyl specks; no hard mechanical clacks.
+    if(kind==='vinyl'){
+      for(let t=1.2+ch*.6;t<23;t+=2.5+Math.abs(rand())*3){
+        const at=Math.floor(t*sr),len=Math.floor(.018*sr);
+        for(let i=0;i<len&&at+i<n;i++){
+          const env=Math.sin(Math.PI*i/len)**2;
+          a[at+i]+=rand()*env*.13;
+        }
+      }
+    }
+  }
+  return makeLoop(c,b,kind==='vinyl'?.065:.12);
+}
 export function ambienceGain(level,density,rms=0){
-  return .38*Math.max(0,Math.min(1,level||0))/(1+.075*Math.max(0,density)+3*Math.max(0,rms));
+  const amount=Math.max(0,Math.min(1,Number(level)||0));
+  return .42*amount**1.25/(1+.17*Math.max(0,density)+10*Math.max(0,rms));
+}
+// Same gain staging and gentle frequency shaping in all three render paths.
+export function ambienceBus(c,target){
+  const g=c.createGain(),hp=c.createBiquadFilter(),lp=c.createBiquadFilter();
+  hp.type='highpass';hp.frequency.value=115;lp.type='lowpass';lp.frequency.value=6800;
+  g.gain.value=0;g.connect(hp).connect(lp).connect(target);return g;
+}
+export function ambienceLoop(c,buffer,target,time=c.currentTime){
+  const src=c.createBufferSource(),fade=c.createGain();
+  src.buffer=buffer;src.loop=true;fade.gain.setValueAtTime(0,time);
+  fade.gain.linearRampToValueAtTime(1,time+.12);
+  src.connect(fade).connect(target);src.onended=()=>{src.disconnect();fade.disconnect();};src.start(time);
+  return {stop(){
+    const t=c.currentTime;try{fade.gain.cancelScheduledValues(t);fade.gain.setTargetAtTime(0,t,.025);src.stop(t+.12);}catch{}
+  }};
 }
 
 // Finite, filtered echoes — no internal feedback loop. Zero signal before the first tap.
@@ -82,26 +129,4 @@ export function delayTaps(c,source,target,seconds){
     input.connect(d).connect(g).connect(target);taps.push(d);
   }
   return {update(value){for(let i=0;i<taps.length;i++)taps[i].delayTime.setTargetAtTime(value*(i+1),c.currentTime,.05);}};
-}
-// Independent sparse vinyl patina: band-limited soft ticks, never triggered by a key.
-export function vinylGrain(c){
-  const n=Math.max(16,Math.floor(c.sampleRate*.024)),b=c.createBuffer(1,n,c.sampleRate),a=b.getChannelData(0);
-  let seed=3819,prev=0;
-  for(let i=0;i<n;i++){
-    seed=(Math.imul(seed,1664525)+1013904223)|0;
-    const x=seed/2147483648,env=Math.min(1,i/(n*.12))*Math.exp(-5*i/n)*Math.min(1,(n-i)/(n*.15));
-    a[i]=(x-prev)*env*.34;prev=x;
-  }
-  return b;
-}
-export function vinylTick(c,buffer,target,time,level){
-  const src=c.createBufferSource(),hp=c.createBiquadFilter(),lp=c.createBiquadFilter(),gain=c.createGain();
-  src.buffer=buffer;hp.type='highpass';hp.frequency.value=1800;lp.type='lowpass';lp.frequency.value=5700;
-  gain.gain.value=.028*Math.max(0,Math.min(1,level||0));
-  src.connect(hp).connect(lp).connect(gain).connect(target);src.start(time);
-}
-export function vinylTimes(seconds){
-  const out=[];let t=2.7,seed=8653;
-  while(t<seconds){out.push(t);seed=(Math.imul(seed,1664525)+1013904223)|0;t+=3.5+4*((seed>>>0)/4294967296);}
-  return out;
 }
