@@ -20,7 +20,7 @@ for(const dead of ['MORPHOSES','arpMode','echoCount','harmonyMix','voiceMessages
 }
 assert.ok(script.includes('for(const m of MACROS)'),'Curseurs générés depuis les macros');
 assert.ok(script.includes("$('macroList').append(label)"));
-assert.ok(script.includes('acoustic.enable();fxOn=true;'),'Activation automatique après le test anti-larsen');
+assert.ok(script.includes('acoustic.enable();'),'Activation confirmée après le test anti-larsen');
 assert.ok(script.includes('yamaha.length===1')&&script.includes('usb.length===1')&&!script.includes('clean.length===1'),'Sélection automatique USB limitée aux ports identifiés');
 
 const cap=script.slice(script.indexOf('async function capturePiano('),script.indexOf('async function finishLivePCM('));
