@@ -1,7 +1,7 @@
 // Seven macros -> one coherent acoustic state. Audio only: no voice change, no extra instrument.
 export const MACROS = [
   {id: 'felt', name: 'Feutre', hint: 'Attaque douce, aigus adoucis'},
-  {id: 'touch', name: 'Toucher', hint: 'Adoucit la vélocité en fonction du Feutre · Yamaha'},
+  {id: 'touch', name: 'Toucher', hint: 'Courbe de vélocité, indépendante du feutre · Yamaha'},
   {id: 'warmth', name: 'Chaleur', hint: 'Basses rondes, harmoniques riches'},
   {id: 'mechanics', name: 'Mécaniques', hint: 'Relâchements et pédale réels · niveau discret'},
   {id: 'resonance', name: 'Résonance', hint: 'Vibrations prolongées'},
@@ -112,11 +112,11 @@ export function yamahaVoice(voice = 'bosendorfer', ch = 0) {
 }
 export function nativeSettings(params) {
   const f = clamp(params.macros.felt * params.intensity, 0, 1);
-  return {felt:f, softness:params.macros.touch??.35, brightness:Math.round(64-48*f), soft:f>=.6?127:0};
+  return {felt:f, softness:(params.macros.touch??.35)*params.intensity, brightness:Math.round(64-48*f), soft:f>=.6?127:0};
 }
 export function nativeVelocity(v, felt, softness = .35) {
   const f=clamp(felt,0,1)*clamp(softness,0,1);
-  return Math.max(1,Math.min(127,Math.round(v*Math.pow(v/127,.3*f)*(1-.25*f))));
+  return Math.max(1,Math.min(127,Math.round(v*Math.pow(v/127,.3*f+.40*clamp(softness,0,1))*(1-.18*f))));
 }
 export function nativePerformance(events, config) {
   const ch=config.channel, source=config.source, state=nativeSettings(config.params);
@@ -209,19 +209,28 @@ export class CreativeMidi {
     this.emit=emit;this.later=(fn,ms)=>later(fn,ms);this.cancel=id=>cancel(id);this.held=new Map();this.sounding=new Map();this.timers=new Set();this.index=0;
     this.opts={arp:'off',bpm:80,echo:0};
   }
-  configure(opts){this.reset();this.opts=opts;}
+  configure(opts){
+    this.opts={...this.opts,...opts};
+    if(this.opts.arp==='off'){this.stopArp();}
+    else if(this.held.size&&!this.running){this.running=true;this.index=0;this.tick();}
+  }
+  stopArp(){
+    if(this.arpTimer!=null){this.cancel(this.arpTimer);this.timers.delete(this.arpTimer);this.arpTimer=null;}
+    this.running=false;this.index=0;
+    for(const [n,owner] of [...this.sounding])if(owner.arp)this.off(n);
+  }
   schedule(fn,ms){
     if(this.timers.size>=128)return;
-    const id=this.later(()=>{this.timers.delete(id);fn();},ms);this.timers.add(id);
+    const id=this.later(()=>{this.timers.delete(id);fn();},ms);this.timers.add(id);return id;
   }
   off(n){
     const owner=this.sounding.get(n);if(!owner)return;
     this.sounding.delete(n);this.emit([128|owner.ch,n,0],owner.generated);
   }
-  attack(ch,n,v,generated=false,gate=0){
+  attack(ch,n,v,generated=false,gate=0,arp=false){
     if(generated&&this.sounding.has(n))return;
     if(!generated&&this.sounding.has(n))this.off(n);
-    const token={ch,generated};this.sounding.set(n,token);
+    const token={ch,generated,arp};this.sounding.set(n,token);
     this.emit([144|ch,n,v],generated);
     if(gate)this.schedule(()=>{if(this.sounding.get(n)===token)this.off(n);},gate);
   }
@@ -233,33 +242,34 @@ export class CreativeMidi {
     },beat*.5*i);
   }
   tick(){
-    if(!this.held.size||this.opts.arp==='off'){this.running=false;return;}
+    this.arpTimer=null;
+    if(!this.held.size||this.opts.arp==='off'){this.stopArp();return;}
     const keys=[...this.held.keys()].sort((a,b)=>a-b);
     if(this.opts.arp==='down')keys.reverse();
     if(this.opts.arp==='updown'&&keys.length>2)keys.push(...keys.slice(1,-1).reverse());
     const n=keys[this.index++%keys.length],{ch,v}=this.held.get(n),step=30000/this.opts.bpm;
-    this.attack(ch,n,v,true,step*.68);this.schedule(()=>this.tick(),step);
+    // Add a quiet octave voice; never send a generated note-off for a physically held key.
+    const extra=[n+12,n+24,n-12].find(k=>k>=21&&k<=108&&!this.held.has(k)&&!this.sounding.has(k));
+    if(extra!==undefined)this.attack(ch,extra,Math.max(1,Math.round(v*.60)),true,step*.65,true);
+    this.arpTimer=this.schedule(()=>this.tick(),step);
   }
   handle(d){
     const t=d[0]&240,ch=d[0]&15,n=d[1],v=d[2];
     if(t===176){this.emit(d,false);return;}
     if(t===144&&v){
       this.held.set(n,{ch,v});
-      if(this.opts.arp!=='off'){if(!this.running){this.running=true;this.index=0;this.tick();}}
-      else{this.attack(ch,n,v);}
+      this.attack(ch,n,v);
+      if(this.opts.arp!=='off'&&!this.running){this.running=true;this.index=0;this.arpTimer=this.schedule(()=>this.tick(),30000/this.opts.bpm);}
     }else if(t===128||t===144){
       const held=this.held.get(n);this.held.delete(n);
-      if(this.opts.arp==='off'&&!this.sounding.get(n)?.generated){this.off(n);if(held)this.echo(ch,n,held.v);}
-      if(this.opts.arp!=='off'&&!this.held.size){
-        // cancel the arp clock and its gates when all keys are released
-        this.reset();
-      }
+      if(held&&!this.sounding.get(n)?.generated){this.off(n);this.echo(ch,n,held.v);}
+      if(!this.held.size)this.stopArp();
     }
   }
   reset(){
     for(const id of this.timers)this.cancel(id);this.timers.clear();
     for(const n of [...this.sounding.keys()])this.off(n);
-    this.held.clear();this.running=false;this.index=0;
+    this.held.clear();this.running=false;this.arpTimer=null;this.index=0;
   }
 }
 

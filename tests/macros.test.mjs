@@ -86,7 +86,8 @@ const p50=acousticParams({felt:50,intensity:100}),p100=acousticParams({felt:100,
 assert.deepEqual(nativeSettings(p50),{felt:.5,softness:.35,brightness:40,soft:0});
 assert.deepEqual(nativeSettings(p100),{felt:1,softness:.35,brightness:16,soft:127});
 assert.equal(nativeSettings(acousticParams({felt:100,intensity:0})).brightness,64);
-assert.equal(nativeVelocity(100,0),100);
+assert.equal(nativeVelocity(100,0,0),100);
+assert.ok(nativeVelocity(100,0,1)<nativeVelocity(100,0,0));
 assert.ok(nativeVelocity(100,1)<100);
 let now=0;
 const sent=[],out={state:'connected',send:d=>sent.push([...d])},bridge=new YamahaLive(()=>now);
@@ -115,3 +116,10 @@ assert.equal(echoes.filter(e=>e.d[0]===144).length,3,'Two finite echoes');
 assert.equal(echoes.filter(e=>e.d[0]===144).length,echoes.filter(e=>e.d[0]===128).length);
 assert.ok(echoes.filter(e=>e.generated&&e.d[0]===144).every(e=>e.d[2]<90));
 console.log('Arpège + échos finis : gates équilibrés, notes générées bornées : OK');
+
+const original=arp.filter(e=>!e.generated);
+assert.deepEqual(original,chord,'Arpège superposé : aucune note jouée modifiée');
+assert.ok(arp.some(e=>e.generated&&e.d[0]===144&&e.d[1]>=72),'Voix à octave séparée');
+const overlapping=m.creativePerformance([{t:0,d:[144,60,90]},{t:400,d:[144,72,80]},{t:1000,d:[128,72,0]},{t:1200,d:[128,60,0]}],{arp:'up',bpm:80,echo:0});
+assert.ok(!overlapping.some(e=>e.generated&&e.d[0]===128&&e.d[1]===72&&e.t>400&&e.t<1000),'Pas de relâchement généré sur note physique tenue');
+console.log('Arpège superposé : durée du jeu original préservée et collision évitée');
