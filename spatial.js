@@ -68,7 +68,7 @@ export function makeLoop(c,buffer){
   return out;
 }
 export function ambienceGain(level,density,rms=0){
-  return .16*Math.max(0,Math.min(1,level||0))/(1+.075*Math.max(0,density)+3*Math.max(0,rms));
+  return .38*Math.max(0,Math.min(1,level||0))/(1+.075*Math.max(0,density)+3*Math.max(0,rms));
 }
 
 // Finite, filtered echoes — no internal feedback loop. Zero signal before the first tap.
