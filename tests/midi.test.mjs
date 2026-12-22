@@ -63,3 +63,21 @@ assert.match(script,/if\(!takeNative\)return audioParams\(params\)/,'Traitement 
 assert.match(script,/felt:0/,'Pas de double Feutre à la capture Yamaha');
 console.log('Vue unique, DOM, MIDI, sauvegarde PCM, transitions et SMF : OK');
 
+
+// Import du sélecteur natif : ne pas arrêter le clavier lorsque la page est masquée.
+assert.match(script,/if\(document\.hidden\)\{if\(filePicker\|\|ambienceLoading\|\|openingUSB\|\|connecting\)return/);
+assert.match(script,/if\(textures\.active\)\{await resumeAudio\(textures\.c\)/);
+assert.match(script,/\$\('export'\)\.disabled=blocked\|\|!preview/);
+assert.ok(html.indexOf('id="connect"')<html.indexOf('id="macroList"'));
+assert.ok(html.indexOf('id="macroList"')<html.indexOf('id="record"'));
+assert.match(script,/\(!acoustic\.ambientSource\|\|acoustic\.verified\)/);
+const audioFns=script.slice(script.indexOf('function normalize('),script.indexOf('async function assignAudio('));
+const mockBuffer=(ch,n,sr)=>{const a=Array.from({length:ch},()=>new Float32Array(n));return {numberOfChannels:ch,length:n,sampleRate:sr,getChannelData:i=>a[i]};};
+const audioAPI=new Function('OfflineAudioContext','const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));'+audioFns+';return {stagePiano,wav};')(class{createBuffer(...a){return mockBuffer(...a);}});
+const stereo=mockBuffer(2,1000,48000);stereo.getChannelData(0).fill(.1);stereo.getChannelData(1).fill(.05);
+const staged=audioAPI.stagePiano(stereo);
+assert.ok(Math.abs(staged.getChannelData(0)[100]/staged.getChannelData(1)[100]-2)<.00001);
+assert.ok(Math.abs(stereo.getChannelData(0)[100]-.1)<.00001,'Capture originale intacte');
+const w=new DataView(await audioAPI.wav(staged).arrayBuffer());
+assert.equal(w.getUint16(22,true),2);assert.equal(w.getUint16(34,true),24);assert.equal(w.getUint32(24,true),48000);assert.equal(w.byteLength,6044);
+console.log('Studio : parcours explicite, import non destructif, master stéréo et WAV 24 bits : OK');
