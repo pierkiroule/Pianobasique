@@ -28,7 +28,7 @@ assert.match(readFileSync(new URL('../mechanics/SOURCES.md',import.meta.url),'ut
 let started=0,stopped=0,ramps=[];
 const param=()=>({value:0,setValueAtTime(v,t){ramps.push([v,t]);},linearRampToValueAtTime(v,t){ramps.push([v,t]);},cancelScheduledValues(){}});
 const node=()=>({connect(x){return x},gain:param(),pan:{value:0},start(){started++},stop(){stopped++}});
-const c={sampleRate:1000,currentTime:0,createBufferSource:node,createGain:node,createStereoPanner:node};
+const c={sampleRate:1000,currentTime:0,createBufferSource:node,createGain:node,createStereoPanner:node,createBiquadFilter:()=>({...node(),frequency:{},Q:{}})};
 const params={matter:{attack:1,release:.12,pedal:.09},texture:1};
 const m=new PianoMatter(c,node(),params);
 m.bank.set('rel52',{duration:.2});m.bank.set('pedalD1',{duration:.3});

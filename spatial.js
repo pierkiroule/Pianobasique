@@ -63,3 +63,38 @@ export function makeLoop(c,buffer){
 export function ambienceGain(level,density,rms=0){
   return .16*Math.max(0,Math.min(1,level||0))/(1+.075*Math.max(0,density)+3*Math.max(0,rms));
 }
+
+// Finite, filtered echoes — no internal feedback loop. Zero signal before the first tap.
+export function delayTaps(c,source,target,seconds){
+  const input=c.createGain(),hp=c.createBiquadFilter(),lp=c.createBiquadFilter();
+  hp.type='highpass';hp.frequency.value=180;lp.type='lowpass';lp.frequency.value=4200;
+  source.connect(hp).connect(lp).connect(input);
+  const taps=[];
+  for(const [i,level] of [[1,.62],[2,.29],[3,.13]]){
+    const d=c.createDelay(3),g=c.createGain();d.delayTime.value=seconds*i;g.gain.value=level;
+    input.connect(d).connect(g).connect(target);taps.push(d);
+  }
+  return {update(value){for(let i=0;i<taps.length;i++)taps[i].delayTime.setTargetAtTime(value*(i+1),c.currentTime,.05);}};
+}
+// Independent sparse vinyl patina: band-limited soft ticks, never triggered by a key.
+export function vinylGrain(c){
+  const n=Math.max(16,Math.floor(c.sampleRate*.024)),b=c.createBuffer(1,n,c.sampleRate),a=b.getChannelData(0);
+  let seed=3819,prev=0;
+  for(let i=0;i<n;i++){
+    seed=(Math.imul(seed,1664525)+1013904223)|0;
+    const x=seed/2147483648,env=Math.min(1,i/(n*.12))*Math.exp(-5*i/n)*Math.min(1,(n-i)/(n*.15));
+    a[i]=(x-prev)*env*.34;prev=x;
+  }
+  return b;
+}
+export function vinylTick(c,buffer,target,time,level){
+  const src=c.createBufferSource(),hp=c.createBiquadFilter(),lp=c.createBiquadFilter(),gain=c.createGain();
+  src.buffer=buffer;hp.type='highpass';hp.frequency.value=1800;lp.type='lowpass';lp.frequency.value=5700;
+  gain.gain.value=.028*Math.max(0,Math.min(1,level||0));
+  src.connect(hp).connect(lp).connect(gain).connect(target);src.start(time);
+}
+export function vinylTimes(seconds){
+  const out=[];let t=2.7,seed=8653;
+  while(t<seconds){out.push(t);seed=(Math.imul(seed,1664525)+1013904223)|0;t+=3.5+4*((seed>>>0)/4294967296);}
+  return out;
+}

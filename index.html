@@ -60,6 +60,24 @@ footer{font-size:11px;color:#77857d;line-height:1.5}
 </section>
 
 <details>
+  <summary>Jeu créatif · MIDI &amp; audio</summary>
+  <label for="arp">Arpégiateur MIDI</label>
+  <select id="arp"><option value="off">Désactivé</option><option value="up">Montant</option><option value="down">Descendant</option><option value="updown">Aller-retour</option></select>
+  <label for="bpm">Tempo <span id="bpmValue">80 BPM</span></label>
+  <input id="bpm" type="range" min="45" max="150" value="80">
+  <label for="midiEcho">Écho MIDI après relâchement <span id="midiEchoValue">0 %</span></label>
+  <input id="midiEcho" type="range" min="0" max="100" value="0">
+  <label for="audioDelay">Délai audio · trois répétitions <span id="audioDelayValue">0 %</span></label>
+  <input id="audioDelay" type="range" min="0" max="100" value="0">
+  <label for="reverbRoom">Réverbération convolutive</label>
+  <select id="reverbRoom"><option value="natural">Naturelle · Résonance</option><option value="studio">Studio intime</option><option value="hall">Salle profonde</option></select>
+  <label for="audioFelt">Voile feutré audio <span id="audioFeltValue">0 %</span></label>
+  <input id="audioFelt" type="range" min="0" max="100" value="0">
+  <label for="vinyl">Patine vinyle espacée <span id="vinylValue">0 %</span></label>
+  <input id="vinyl" type="range" min="0" max="100" value="0">
+  <p class="status" id="creativeHint">MIDI : mode Yamaha. Audio : activer les FX ou effectuer un rendu.</p>
+</details>
+<details>
   <summary>Texture d’ambiance · pluie, nature</summary>
   <label for="ambienceFile">Importer un son WAV, MP3 ou Ogg (90 s max)</label>
   <input id="ambienceFile" type="file" accept="audio/*">
@@ -105,7 +123,7 @@ import {MasterLive,makeImpulse} from './master-live.js';
 import {stereoStats,makeLoop} from './spatial.js';
 import {renderDemo,demoAcoustics} from './demo-piano.js';
 import {scheduleMatter} from './matter.js';
-import {MACROS,DEFAULT_MACROS,NEUTRAL_MACROS,acousticParams,orbVisual,envelope,legacyMacros,YamahaLive,yamahaVoice,nativeSettings,nativePerformance} from './macros.js';
+import {MACROS,DEFAULT_MACROS,NEUTRAL_MACROS,acousticParams,orbVisual,envelope,legacyMacros,YamahaLive,CreativeMidi,creativePerformance,yamahaVoice,nativeSettings,nativePerformance} from './macros.js';
 
 const $=id=>document.getElementById(id);
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
@@ -123,11 +141,34 @@ let livePCM=false,pcmGeneration=0,finishingPCM=false,openingUSB=false;
 let showDry=false,ambience=null,ambienceLevel=.2,textureLoad=0,captureQuality=null;
 let env=null, takeNative=null, connecting=false, pcmFinishTask=null;
 const native=new YamahaLive();
+const creative=new CreativeMidi((d,generated)=>{
+  if(!native.active)return;
+  try{if(native.play(d))recordEvent(d,generated);}
+  catch(e){error(e);native.stop();creative.reset();if(rec)stopRecord();update();}
+});
+function creativeOptions(){
+  return {arp:$('arp').value,bpm:Number($('bpm').value),echo:Number($('midiEcho').value)/100*.8};
+}
+function audioParams(p){
+  const felt=Number($('audioFelt').value)/100*p.intensity,room=$('reverbRoom').value;
+  const seconds=room==='hall'?3.8:room==='studio'?1.25:p.seconds;
+  const wet=room==='hall'?Math.min(.55,p.wet*1.25):room==='studio'?p.wet*.65:p.wet;
+  return {...p,seconds,wet,cutoff:Math.min(p.cutoff,20000-6000*felt),wetCut:Math.min(p.wetCut,9000-5000*felt),air:p.air-2*felt, feltShape:felt,
+    delayTime:30/Number($('bpm').value),delayMix:Number($('audioDelay').value)/100,vinyl:Number($('vinyl').value)/100};
+}
+for(const id of ['arp','bpm','midiEcho','audioDelay','reverbRoom','audioFelt','vinyl']){
+  $(id).oninput=()=>{
+    if(['arp','bpm','midiEcho'].includes(id))creative.configure(creativeOptions());
+    for(const n of ['bpm','midiEcho','audioDelay','audioFelt','vinyl'])$(n+'Value').textContent=$(n).value+(n==='bpm'?' BPM':' %');
+    acoustic.setParams(audioParams(params));stale();saveSoon();
+  };
+}
 for(let i=0;i<16;i++){
   $('nativeSource').add(new Option('Canal '+(i+1),i));
   if(i!==9)$('nativeChannel').add(new Option('Canal '+(i+1),i));
 }
 function stopNative(){
+  try{creative.reset();}catch{}
   const ok=native.stop();
   if(!ok)$('hint').textContent='Local Control OFF possible : reconnecte le même Yamaha et rétablis le clavier, ou réactive Local Control sur le piano.';
   return ok;
@@ -179,12 +220,12 @@ function paintMacros(){for(const m of MACROS)$(m.id+'V').textContent=Math.round(
 function applyMacros(values){
   for(const m of MACROS)$(m.id).value=clamp(Number(values?.[m.id]??DEFAULT_MACROS[m.id])||0,0,100);
   params=acousticParams(readMacros());
-  acoustic.setParams(params);
+  acoustic.setParams(audioParams(params));
   setNative();paintMacros();orbDirty=true;kickOrb();paintOrbLabel();
 }
 function onMacros(){
   params=acousticParams(readMacros());
-  acoustic.setParams(params);
+  acoustic.setParams(audioParams(params));
   setNative();paintMacros();paintOrbLabel();orbDirty=true;kickOrb();
   stale();saveSoon();
 }
@@ -276,19 +317,23 @@ function bindInput(){
   if(input)input.onmidimessage=receive;
   update();
 }
+function recordEvent(d,generated=false,timestamp=performance.now()){
+  acoustic.note(d,!generated);
+  if(on({d})){pulse=Math.max(pulse,d[2]/127);kickOrb();}
+  if(rec){
+    const t=Math.max(0,timestamp-started);
+    take.push({t,d,...(generated?{generated:true}:{})});duration=Math.max(duration,t);
+    if(t>=300000||take.length>=100000)stopRecord();
+  }
+}
 function receive(e){
   const d=Array.from(e.data);
   if(!d.length||d[0]>=240)return;
   if(native.active){
-    try{if(!native.receive(d))return;}catch(e){stopNative();if(rec)stopRecord();error(e);update();return;}
-  }else if(!on({d})&&!off({d})&&!(mode({d})===176&&[64,66,67].includes(d[1])))return;
-  acoustic.note(d);
-  if(on({d})){pulse=Math.max(pulse,d[2]/127);kickOrb();}
-  if(rec){
-    const t=Math.max(0,(e.timeStamp||performance.now())-started);
-    take.push({t,d});duration=t;
-    if(t>=300000||take.length>=100000)stopRecord();
+    try{if(native.accepts(d))creative.handle(d);}catch(e){stopNative();if(rec)stopRecord();error(e);update();}
+    return;
   }
+  if(on({d})||off({d})||(mode({d})===176&&[64,66,67].includes(d[1])))recordEvent(d,false,e.timeStamp||performance.now());
 }
 $('connect').onclick=async()=>{
   clearError();
@@ -317,7 +362,7 @@ $('connect').onclick=async()=>{
       if(document.hidden||input.state!=='connected'||out.state!=='connected')throw Error('Connexion MIDI interrompue.');
       $('player').pause();
       const c=nativeConfig();
-      native.start(out,c.voice,c.source,c.channel,c.params);
+      native.start(out,c.voice,c.source,c.channel,c.params);creative.configure(creativeOptions());
       $('hint').textContent='Moteur Yamaha actif · joue directement. Capture audio USB facultative.';
       update();
     }else{
@@ -397,6 +442,7 @@ function stopRecord(){
   if(!rec)return;
   duration=Math.max(duration,performance.now()-started);
   rec=false;
+  if(native.active)try{creative.reset();}catch{}
   const open=new Map(),pedals=new Set();
   for(const e of take){
     const k=channel(e)*128+e.d[1];
@@ -448,16 +494,16 @@ async function task(fn,kind){
 }
 function renderParams(){
   // La capture Yamaha contient déjà le feutre joué : ne pas appliquer un deuxième feutrage.
-  if(!takeNative)return params;
+  if(!takeNative)return audioParams(params);
   const applied=acousticParams({...readMacros(),felt:0});
-  return {...applied,cutoff:20000,preset:'natural'};
+  return audioParams({...applied,cutoff:20000,preset:'natural'});
 }
 async function renderPreview(op){
   if(native.active&&!stopNative())throw Error('Rétablis Local Control avant le rendu.');
   if(acoustic.active)await shutdownAcoustic('Audio coupé pour l’écoute.');
   if(preview&&previewPCM)return;
   if(!take.length)throw Error('Enregistre une prise ou essaie la démo d’abord.');
-  const events=pianoPerformance(take);
+  const events=takeIsDemo?creativePerformance(pianoPerformance(take),creativeOptions()):pianoPerformance(take);
   if(!events.length)throw Error('La prise ne contient aucune note.');
   if(!takeIsDemo&&!stopNative())throw Error('Rétablis Local Control avant le rendu.');
   let dry,offset=0;
@@ -771,6 +817,8 @@ function update(){
   $('fx').hidden=!acoustic.active;
   $('fx').disabled=blocked;
   $('fx').textContent=acoustic.enabled?'Couper les FX':'Activer les FX';
+  for(const id of ['arp','bpm','midiEcho','audioDelay','reverbRoom','audioFelt','vinyl'])$(id).disabled=blocked;
+  $('creativeHint').textContent=native.active?'MIDI actif · arpège ou écho sur jeu direct. Audio : activer les FX.': 'MIDI créatif : mode Yamaha ou démo. Audio : FX ou rendu.';
   $('ambienceFile').disabled=blocked;
   $('ambienceLevel').disabled=blocked||!ambience;
   $('ambienceClear').disabled=blocked||!ambience;
@@ -796,7 +844,7 @@ async function save(){
     const d=await db();
     await new Promise((ok,no)=>{
       const t=d.transaction('session','readwrite');
-      t.objectStore('session').put({take,duration,macros:readMacros(),takeIsDemo,takeNative},'last');
+      t.objectStore('session').put({take,duration,macros:readMacros(),takeIsDemo,takeNative,creativeSettings:Object.fromEntries(['arp','bpm','midiEcho','audioDelay','reverbRoom','audioFelt','vinyl'].map(id=>[id,$(id).value]))},'last');
       t.oncomplete=ok;t.onerror=()=>no(t.error);t.onabort=()=>no(t.error);
     });
     d.close();
@@ -812,6 +860,9 @@ async function restore(){
     d.close();
     if(!r)return;
     take=r.take||[];duration=r.duration||0;takeIsDemo=r.takeIsDemo===true;takeNative=r.takeNative||null;
+    for(const id of ['arp','bpm','midiEcho','audioDelay','reverbRoom','audioFelt','vinyl'])if(r.creativeSettings?.[id]!=null)$(id).value=r.creativeSettings[id];
+    for(const n of ['bpm','midiEcho','audioDelay','audioFelt','vinyl'])$(n+'Value').textContent=$(n).value+(n==='bpm'?' BPM':' %');
+    creative.configure(creativeOptions());
     applyMacros(r.macros||legacyMacros(r.settings||{}));
     update();
   }catch{}

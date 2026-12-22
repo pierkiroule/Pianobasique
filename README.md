@@ -31,3 +31,13 @@ node tests/macros.test.mjs && node tests/midi.test.mjs && node tests/live.test.m
 ```
 
 Tests logiciels du graphe, du MIDI, des diagnostics et des formats. Le comportement USB, la latence, l'anti-larsen et la qualité sonore doivent être confirmés sur le vrai clavier. GitHub Pages depuis main, cache PWA v11 ; anciennes prises MIDI compatibles.
+
+## V12 — jeu créatif et spectre préservé
+
+- Arpégiateur MIDI montée / descente / aller-retour, tempo partagé. Le clavier déclenche des notes finies sur la même voix Yamaha ; aucun canal additionnel. Relâcher les touches arrête le motif. Écho MIDI sur le jeu direct : deux répétitions décroissantes après relâchement, annulées en cas de collision avec une note jouée. Arpège et délai audio sont combinables. La prise MIDI contient les notes effectivement transmises ; elles ne sont pas transformées une deuxième fois en relecture.
+- Delay audio : trois taps filtrés, sans rétroaction, wet-only, niveau plafonné, arrêt d'urgence commun au retour USB. Réverbération convolutive avec profils studio / naturel / salle (réponses synthétiques, pas mesures de salles).
+- Voile feutré audio en plus du moteur : atténuation modérée des aigus et de la présence, pas de coupure brutale, traitement du direct uniquement au rendu hors ligne. Courbe de chaleur et filtre du piano démo moins agressifs ; compression mastering V11 conservée.
+- Patine vinyle optionnelle : micro-craquements synthétiques très espacés et filtrés, indépendants du clavier, désactivés par défaut. Ce ne sont pas des mécaniques. La pluie reste importable. Les mécaniques réelles sont désormais filtrées séparément : passe-haut 105–130 Hz, réduction de 2,5 dB à 240 Hz, passe-bas 3,8 kHz, fondus de 22 ms. FFT des échantillons locaux (fenêtre Hann) : 49,6 à 96,6 % de l'énergie sous 150 Hz ; d'où la réduction des basses percussives.
+- Les effets audio hors ligne sont reconstruits à partir de la capture USB sèche : placement exact de la patine et niveau wet live non reproduits strictement. Toujours vérifier la stéréo et l'anti-larsen sur le clavier physique.
+
+Cache PWA v12. Le bouton de retour au clavier et les déconnexions annulent les événements MIDI différés.

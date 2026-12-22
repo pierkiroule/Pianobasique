@@ -58,13 +58,18 @@ export class PianoMatter {
     amp/=Math.sqrt(1+this.recent.length);this.recent.push(t);
     const c=this.c,source=c.createBufferSource(),g=c.createGain(),pan=c.createStereoPanner();
     source.buffer=sample;
-    const len=sample.duration,edge=Math.min(.012,len/3),end=t+len;
+    const len=sample.duration,edge=Math.min(.022,len/3),end=t+len;
     g.gain.setValueAtTime(0,t);
     g.gain.linearRampToValueAtTime(amp,t+edge);
     g.gain.setValueAtTime(amp,end-edge);
     g.gain.linearRampToValueAtTime(0,end);
     pan.pan.value=clamp((note-60)/120,-.3,.3);
-    source.connect(g).connect(pan).connect(this.target);
+    // Tame the dominant sub-150 Hz energy and the perceptually sharp edge.
+    const hp=c.createBiquadFilter(),lp=c.createBiquadFilter(),mid=c.createBiquadFilter();
+    hp.type='highpass';hp.frequency.value=kind==='release'?130:105;hp.Q.value=.707;
+    mid.type='peaking';mid.frequency.value=240;mid.Q.value=.85;mid.gain.value=-2.5;
+    lp.type='lowpass';lp.frequency.value=3800;lp.Q.value=.707;
+    source.connect(hp).connect(mid).connect(lp).connect(g).connect(pan).connect(this.target);
     if(!offline){
       const voice={source,gain:g};this.voices.add(voice);
       source.onended=()=>this.voices.delete(voice);
@@ -86,5 +91,5 @@ export async function scheduleMatter(c,target,events,params,offset=0){
   const gains=matterGains(params);
   if(!gains.release&&!gains.pedal)return;
   const m=new PianoMatter(c,target,params);await m.prepare();
-  for(const e of events){const t=e.t/1000+offset;if(t>=0&&t<c.length/c.sampleRate)m.trigger(e.d,t,params,true);}
+  for(const e of events){if(e.generated)continue;const t=e.t/1000+offset;if(t>=0&&t<c.length/c.sampleRate)m.trigger([e.d[0]&240,e.d[1],e.d[2]],t,params,true);}
 }

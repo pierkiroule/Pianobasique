@@ -23,7 +23,7 @@ for(const felt of corners)for(const warmth of corners)for(const mechanics of cor
   for(const key of ['cutoff','wetCut','lowShelf','presence','air','wet','seconds','room','width','spread','limiter','reverbCC','chorusCC']){
     assert.ok(Number.isFinite(p[key]),key+' fini');
   }
-  assert.ok(p.cutoff>=1800&&p.cutoff<=12000,'cutoff borné');
+  assert.ok(p.cutoff>=7800&&p.cutoff<=16000,'cutoff borné');
   assert.ok(p.seconds>=1.1&&p.seconds<=3.6,'IR bornée');
   assert.ok(p.width>=1&&p.width<=1.6,'largeur bornée');
   assert.ok(p.wet>=0&&p.wet<=.6,'wet borné');
@@ -105,3 +105,13 @@ out.state='connected';assert.equal(bridge.stop(),true);assert.deepEqual(sent.at(
 const replay=nativePerformance([{t:0,d:[144,60,90]},{t:100,d:[176,66,127]},{t:200,d:[128,60,0]},{t:300,d:[176,10,0]}],{source:0,channel:1,params:p100});
 assert.deepEqual(replay,[{t:0,d:[145,60,nativeVelocity(90,1)]},{t:100,d:[177,66,127]},{t:200,d:[129,60,0]}]);
 console.log('Yamaha Live : banques, stéréo sans CC10, feutre, pédales, échos, restauration et relecture : OK');
+
+const chord=[{t:0,d:[144,60,90]},{t:10,d:[144,64,80]},{t:20,d:[144,67,80]},{t:1200,d:[128,60,0]},{t:1201,d:[128,64,0]},{t:1202,d:[128,67,0]}];
+const arp=m.creativePerformance(chord,{arp:'up',bpm:80,echo:0});
+assert.ok(arp.filter(e=>e.d[0]===144).length>=3);
+assert.equal(arp.filter(e=>e.d[0]===144).length,arp.filter(e=>e.d[0]===128).length,'Arp gates balanced');
+const echoes=m.creativePerformance(chord.slice(0,1).concat(chord.slice(3,4)),{arp:'off',bpm:80,echo:.8});
+assert.equal(echoes.filter(e=>e.d[0]===144).length,3,'Two finite echoes');
+assert.equal(echoes.filter(e=>e.d[0]===144).length,echoes.filter(e=>e.d[0]===128).length);
+assert.ok(echoes.filter(e=>e.generated&&e.d[0]===144).every(e=>e.d[2]<90));
+console.log('Arpège + échos finis : gates équilibrés, notes générées bornées : OK');

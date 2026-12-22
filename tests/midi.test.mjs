@@ -59,7 +59,7 @@ for(const msg of msgs){
 assert.ok(!msgs.some(msg=>msg[1]===0||msg[1]===32),'Aucun Bank Select');
 assert.match(script,/if\(native.active&&!stopNative\(\)\)/,'Retour Local Control avant le rendu');
 assert.match(script,/if\(pcmFinishTask\)await pcmFinishTask/,'Fin PCM attendue avant fermeture');
-assert.match(script,/if\(!takeNative\)return params/,'Traitement natif distinct');
+assert.match(script,/if\(!takeNative\)return audioParams\(params\)/,'Traitement natif distinct');
 assert.match(script,/felt:0/,'Pas de double Feutre à la capture Yamaha');
 console.log('Vue unique, DOM, MIDI, sauvegarde PCM, transitions et SMF : OK');
 

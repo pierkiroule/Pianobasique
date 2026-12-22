@@ -1,5 +1,5 @@
 // Original pre-rendered synthetic piano samples. Demo only; no MIDI or USB access.
-import {wetSpace, virtualMics, adaptiveWet, ambienceGain} from './spatial.js';
+import {wetSpace, virtualMics, adaptiveWet, ambienceGain, delayTaps, vinylGrain, vinylTick, vinylTimes} from './spatial.js';
 export const ANCHORS = [24, 36, 48, 60, 72, 84, 96, 108];
 
 export function sampleFor(note) {
@@ -66,17 +66,18 @@ export async function renderDemo(notes, events, params = {}) {
 // Same principle as the live path: dry anchor, independently modulated wet-only bus.
 export async function demoAcoustics(buffer, events, {space = 'natural', params, impulse, offset = 0, matter = null, ambience = null, ambienceLevel = 0} = {}) {
   const p = params;
-  const c = new OfflineAudioContext(2, buffer.length + Math.ceil(buffer.sampleRate * (p.seconds + .25)), buffer.sampleRate);
+  const c = new OfflineAudioContext(2, buffer.length + Math.ceil(buffer.sampleRate * (Math.max(p.seconds+.25,p.delayMix>0?p.delayTime*3+.4:0))), buffer.sampleRate);
   const s = c.createBufferSource();
   s.buffer = buffer;
   const mix = c.createGain(), dry = c.createGain();
   const bass = c.createBiquadFilter(), eq = c.createBiquadFilter(), air = c.createBiquadFilter();
-  const dryCut = c.createBiquadFilter();
+  const dryCut = c.createBiquadFilter(),attackEQ=c.createBiquadFilter();
+  attackEQ.type='peaking';attackEQ.frequency.value=2900;attackEQ.Q.value=.85;attackEQ.gain.value=-3*(p.feltShape||0);
   dryCut.type = 'lowpass'; dryCut.frequency.value = p.cutoff; dryCut.Q.value = .707;
   bass.type = 'lowshelf'; bass.frequency.value = 180; bass.gain.value = p.lowShelf;
   eq.type = 'peaking'; eq.frequency.value = 260; eq.Q.value = .8; eq.gain.value = p.presence;
   air.type = 'highshelf'; air.frequency.value = 3500; air.gain.value = p.air;
-  s.connect(dry).connect(dryCut).connect(bass).connect(eq).connect(air).connect(mix);
+  s.connect(dry).connect(dryCut).connect(bass).connect(eq).connect(attackEQ).connect(air).connect(mix);
   const hp = c.createBiquadFilter(), lp = c.createBiquadFilter(), verb = c.createConvolver();
   const mics = virtualMics(c, p), wet = c.createGain();
   hp.type = 'highpass'; hp.frequency.value = 100;
@@ -103,6 +104,9 @@ export async function demoAcoustics(buffer, events, {space = 'natural', params, 
     lp.frequency.setTargetAtTime(p.wetCut - Math.min(p.wetCut * .35, density * 110), t, .3);
   }
   if(ambientGain){ambientGain.gain.setTargetAtTime(0,buffer.duration,.18);}
+  if(p.delayMix>0){const gain=c.createGain();gain.gain.value=p.delayMix*p.intensity*.28;delayTaps(c,s,gain,p.delayTime);gain.connect(mix);}
+  if(p.vinyl>0){const grain=vinylGrain(c),g=c.createGain();g.gain.value=1;g.connect(mix);
+    for(const t of vinylTimes(buffer.duration)){const density=times.filter(n=>n<=t&&n>t-1.8).length;vinylTick(c,grain,g,t,p.vinyl*p.intensity/(1+density*.12));}}
   mix.connect(c.destination);
   if (matter) await matter(c, mix, events, p, offset);
   s.start();

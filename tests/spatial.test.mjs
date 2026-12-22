@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const code=readFileSync(new URL('../spatial.js',import.meta.url),'utf8');
-const {virtualMics,wetSpace,adaptiveWet,stereoStats,makeLoop,ambienceGain}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+const {virtualMics,wetSpace,adaptiveWet,stereoStats,makeLoop,ambienceGain,delayTaps,vinylTimes,vinylGrain}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
 const links=[],gains=[];
 const mk=()=>({gain:{value:0},connect(to,out,input){links.push([this,to,out,input]);return to;}});
 const ctx={createGain:()=>{const n=mk();gains.push(n);return n;},createChannelSplitter:mk,createChannelMerger:mk};
@@ -28,5 +28,14 @@ const a=makeLoop(c,fake(Array.from({length:100},(_,i)=>Math.sin(i*.1)*.5),Array(
 assert.equal(a.length,95);assert.equal(a.numberOfChannels,2);
 assert.ok(Math.abs(a.getChannelData(0)[0]-a.getChannelData(0)[94])<.1,'Jointure lissée');
 assert.ok(ambienceGain(1,10,.1)<ambienceGain(1,0));assert.equal(ambienceGain(0,0),0);
-assert.ok(!/createDelay|createPanner|renderOrizon/.test(code));
+assert.ok(!/createPanner|renderOrizon/.test(code));
+assert.ok(!code.slice(code.indexOf('function virtualMics'),code.indexOf('function wetSpace')).includes('createDelay'),'No delay in stereo width');
+const dlinks=[],ds=[];
+const dn=()=>({gain:{value:0},frequency:{value:0},delayTime:{value:0,setTargetAtTime(v){this.value=v;}},connect(to){dlinks.push([this,to]);return to;}});
+const dc={currentTime:0,createGain:dn,createBiquadFilter:dn,createDelay:()=>{const n=dn();ds.push(n);return n;}};
+const source=dn(),sink=dn(),delay=delayTaps(dc,source,sink,.375);
+assert.deepEqual(ds.map(n=>n.delayTime.value),[.375,.75,1.125]);
+assert.ok(!dlinks.some(([a,b])=>a===source&&b===sink));
+delay.update(.5);assert.deepEqual(ds.map(n=>n.delayTime.value),[.5,1,1.5]);
+const ticks=vinylTimes(30);assert.ok(ticks.length>=3&&ticks.every((v,i)=>!i||v-ticks[i-1]>=3.5));
 console.log('Stéréo : matrice sans délai, diagnostic mono, texture importée, gain adaptatif : OK');
