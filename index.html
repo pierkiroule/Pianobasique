@@ -93,6 +93,14 @@ footer{font-size:11px;color:#77857d;line-height:1.5}
   <div class="row"><button id="record" class="record" type="button">Enregistrer</button><button id="stop" type="button" disabled>Arrêter</button></div>
   <div class="row"><button id="listen" type="button" disabled>Écouter</button><button id="export" type="button" disabled>Exporter WAV</button></div>
   <div class="row chips"><button id="ab" class="chip" type="button" hidden>Original</button><button id="fx" class="chip" type="button" hidden>Activer les FX</button></div>
+  <div id="fxPanel" hidden>
+    <label class="macro" for="fxLevel"><span class="macro-name">Niveau réverbération / délai</span><span class="macro-value" id="fxLevelValue">75 %</span><input id="fxLevel" type="range" min="0" max="100" value="75"><small>Retour parallèle · le piano direct reste intact</small></label>
+    <div id="fxMeters" style="display:grid;grid-template-columns:1fr 1fr;gap:12px" hidden>
+      <label class="status">Entrée USB <span id="inDb">—</span><meter id="inMeter" min="0" max="1" value="0" style="width:100%"></meter></label>
+      <label class="status">Retour FX <span id="outDb">—</span><meter id="outMeter" min="0" max="1" value="0" style="width:100%"></meter></label>
+    </div>
+    <p id="fxRoute" class="status"></p>
+  </div>
   <p id="hint" class="status" role="status" aria-live="polite"></p>
 </section>
 
@@ -138,7 +146,7 @@ let params=acousticParams(DEFAULT_MACROS);
 let preview=null,previewDry=null,previewPCM=null;
 let captureCache=null,takeIsDemo=false,captureCancel=null,operation=null,operationSeq=0;
 let livePCM=false,pcmGeneration=0,finishingPCM=false,openingUSB=false;
-let showDry=false,ambience=null,ambienceLevel=.2,textureLoad=0,captureQuality=null;
+let sinkUserSelected=false,showDry=false,ambience=null,ambienceLevel=.2,textureLoad=0,captureQuality=null;
 let env=null, takeNative=null, connecting=false, pcmFinishTask=null;
 const native=new YamahaLive();
 const creative=new CreativeMidi((d,generated)=>{
@@ -154,12 +162,12 @@ function audioParams(p){
   const seconds=room==='hall'?3.8:room==='studio'?1.25:p.seconds;
   const wet=room==='hall'?Math.min(.55,p.wet*1.25):room==='studio'?p.wet*.65:p.wet;
   return {...p,seconds,wet,cutoff:Math.min(p.cutoff,20000-6000*felt),wetCut:Math.min(p.wetCut,9000-5000*felt),air:p.air-2*felt, feltShape:felt,
-    delayTime:30/Number($('bpm').value),delayMix:Number($('audioDelay').value)/100,vinyl:Number($('vinyl').value)/100};
+    fxLevel:Number($('fxLevel').value)/100,delayTime:30/Number($('bpm').value),delayMix:Number($('audioDelay').value)/100,vinyl:Number($('vinyl').value)/100};
 }
-for(const id of ['arp','bpm','midiEcho','audioDelay','reverbRoom','audioFelt','vinyl']){
+for(const id of ['arp','bpm','midiEcho','audioDelay','reverbRoom','audioFelt','vinyl','fxLevel']){
   $(id).oninput=()=>{
     if(['arp','bpm','midiEcho'].includes(id))creative.configure(creativeOptions());
-    for(const n of ['bpm','midiEcho','audioDelay','audioFelt','vinyl'])$(n+'Value').textContent=$(n).value+(n==='bpm'?' BPM':' %');
+    for(const n of ['bpm','midiEcho','audioDelay','audioFelt','vinyl','fxLevel'])$(n+'Value').textContent=$(n).value+(n==='bpm'?' BPM':' %');
     acoustic.setParams(audioParams(params));stale();saveSoon();
   };
 }
@@ -396,6 +404,7 @@ async function openAudio(captureOnly=false){
     if(!$('usbIn').value){$('advanced').open=true;throw Error('Entrée USB du piano ambiguë. Choisis-la dans Connexion avancée.');}
     acoustic.setMode('natural');
     await acoustic.open($('usbIn').value,$('sink').value);
+    acoustic.outputLabel=$('sink').selectedOptions[0]?.textContent||'Sortie système';
     acoustic.mute();$('hint').textContent='Capture USB prête · joue quelques notes. Active les FX séparément si souhaité.';
   }finally{openingUSB=false;update();}
 }
@@ -407,7 +416,9 @@ async function runScan(){
     const pending=acoustic.scan();update();
     const r=await pending;
     if(!confirm('As-tu entendu le son bref sur la sortie que tu veux utiliser ?')){acoustic.verified=false;throw Error('Sortie de test non confirmée.');}
+    await acoustic.awaitFreshSignal();
     acoustic.enable();
+    if(!acoustic.enabled)throw Error('Retour non activé : analyse audio indisponible.');
     $('hint').textContent='FX actifs · '+r.stereo+' · '+r.rate+' Hz.';
   }catch(e){
     acoustic.mute();acoustic.verified=false;
@@ -422,15 +433,20 @@ async function shutdownAcoustic(message){
   if(message)$('diag').textContent=message;
   update();
 }
-$('fx').onclick=()=>{
-  if(!acoustic.active||rec||busy||acoustic.scanning)return;
-  if(acoustic.enabled){acoustic.mute();acoustic.verified=false;update();}
-  else void runScan();
+$('fx').onclick=async()=>{
+  if(acoustic.enabled){acoustic.mute();acoustic.verified=false;update();return;}
+  if(rec||busy||acoustic.scanning||openingUSB)return;
+  if(!acoustic.active){
+    if(!native.active)return;
+    try{await openAudio(true);$('hint').textContent='Joue quelques notes, attends le silence, puis touche Activer les FX audio.';}catch(e){error(e);}
+    return;
+  }
+  void runScan();
 };
 $('midiIn').onchange=()=>{stopNative();void shutdownAcoustic('Entrée MIDI modifiée. Audio coupé.');if(rec)stopRecord();bindInput();};
 $('midiOut').onchange=()=>{stopNative();void shutdownAcoustic('Sortie MIDI modifiée. Audio coupé.');};
 $('usbIn').onchange=()=>{void shutdownAcoustic('Entrée USB modifiée. Audio coupé.');};
-$('sink').onchange=()=>{void shutdownAcoustic('Sortie audio modifiée. Audio coupé.');};
+$('sink').onchange=()=>{sinkUserSelected=true;void shutdownAcoustic('Sortie audio modifiée. Réactive les FX après le test.');};
 
 // ---------- prise ----------
 $('record').onclick=()=>{
@@ -771,27 +787,46 @@ async function finishLivePCM(g){
 }
 
 // ---------- sortie d’écoute ----------
+function canRouteAudio(){return typeof globalThis.AudioContext?.prototype?.setSinkId==='function';}
 async function outputs(){
-  if(!navigator.mediaDevices||!('setSinkId' in HTMLMediaElement.prototype))return;
-  const prev=$('sink').value,devices=await navigator.mediaDevices.enumerateDevices();
+  if(!navigator.mediaDevices)return;
+  const prev=$('sink').value;
+  if(!canRouteAudio()){
+    $('sink').replaceChildren(new Option('Sortie système (Android / navigateur)',''));
+    return;
+  }
+  const devices=await navigator.mediaDevices.enumerateDevices();
   $('sink').replaceChildren(new Option('Sortie système',''));
-  for(const d of devices.filter(d=>d.kind==='audiooutput'&&d.deviceId&&d.deviceId!=='default'))$('sink').add(new Option(d.label||'Sortie '+$('sink').length,d.deviceId));
-  if([...$('sink').options].some(o=>o.value===prev))$('sink').value=prev;
-  else{
-    const named=[...$('sink').options].filter(o=>/yamaha|clavinova|clp|piano/i.test(o.textContent));
+  for(const d of devices.filter(d=>d.kind==='audiooutput'&&d.deviceId&&d.deviceId!=='default'&&d.deviceId!=='communications'))$('sink').add(new Option(d.label||'Sortie '+$('sink').length,d.deviceId));
+  const options=[...$('sink').options];
+  if(prev&&acoustic.active&&!options.some(o=>o.value===prev)){await shutdownAcoustic('Sortie USB disparue. Retour coupé.');}
+  if((prev||acoustic.active||acoustic.opening||sinkUserSelected)&&options.some(o=>o.value===prev))$('sink').value=prev;
+  else if(!sinkUserSelected&&!acoustic.active&&!acoustic.opening){
+    const named=options.filter(o=>/yamaha|clavinova|clp|piano/i.test(o.textContent));
     if(named.length===1)$('sink').value=named[0].value;
   }
 }
 $('chooseSink').onclick=async()=>{
   try{
-    if(!navigator.mediaDevices?.selectAudioOutput)return;
+    if(!canRouteAudio()||!navigator.mediaDevices?.selectAudioOutput)return;
     const d=await navigator.mediaDevices.selectAudioOutput();
+    if(acoustic.active||acoustic.opening)await shutdownAcoustic('Sortie audio modifiée. Réactive les FX après le test.');
     await outputs();
     if(![...$('sink').options].some(o=>o.value===d.deviceId))$('sink').add(new Option(d.label,d.deviceId));
-    $('sink').value=d.deviceId;
+    sinkUserSelected=true;$('sink').value=d.deviceId;
     if($('player').setSinkId)await $('player').setSinkId(d.deviceId);
+    update();
   }catch(e){error(e);}
 };
+function updateMeters(){
+  if(!acoustic.active)return;
+  const m=acoustic.meter();
+  const db=v=>v<.00001?'—':Math.round(20*Math.log10(v))+' dBFS';
+  const scale=v=>Math.max(0,Math.min(1,(20*Math.log10(Math.max(.00001,v))+60)/60));
+  $('inDb').textContent=db(m.input);$('outDb').textContent=db(m.output);
+  $('inMeter').value=scale(m.input);$('outMeter').value=scale(m.output);
+}
+setInterval(updateMeters,180);
 
 // ---------- état ----------
 function update(){
@@ -814,10 +849,15 @@ function update(){
   $('midiExport').disabled=!take.length||rec||busy;
   for(const m of MACROS)$(m.id).disabled=busy||rec;
   $('ab').hidden=!(preview&&previewDry);
-  $('fx').hidden=!acoustic.active;
-  $('fx').disabled=blocked;
-  $('fx').textContent=acoustic.enabled?'Couper les FX':'Activer les FX';
-  for(const id of ['arp','bpm','midiEcho','audioDelay','reverbRoom','audioFelt','vinyl'])$(id).disabled=blocked;
+  $('fx').hidden=!acoustic.active&&!native.active;
+  $('fx').disabled=blocked&&!acoustic.enabled;
+  $('fx').textContent=acoustic.enabled?'Couper les FX audio':acoustic.active?'Activer les FX audio':'Préparer les FX audio';
+  $('fxPanel').hidden=!native.active&&!acoustic.active&&!takeIsDemo;
+  $('fxMeters').hidden=!acoustic.active;
+  $('fxRoute').textContent=acoustic.active?'Sortie : '+(acoustic.outputLabel||'système')+(acoustic.enabled?' · retour actif':' · retour coupé'):'Réglage utilisé lors du rendu ou après activation des FX.';
+  $('sink').disabled=blocked||!canRouteAudio();
+  $('chooseSink').disabled=blocked||!canRouteAudio()||!navigator.mediaDevices?.selectAudioOutput;
+  for(const id of ['arp','bpm','midiEcho','audioDelay','reverbRoom','audioFelt','vinyl','fxLevel'])$(id).disabled=blocked;
   $('creativeHint').textContent=native.active?'MIDI actif · arpège ou écho sur jeu direct. Audio : activer les FX.': 'MIDI créatif : mode Yamaha ou démo. Audio : FX ou rendu.';
   $('ambienceFile').disabled=blocked;
   $('ambienceLevel').disabled=blocked||!ambience;
@@ -844,7 +884,7 @@ async function save(){
     const d=await db();
     await new Promise((ok,no)=>{
       const t=d.transaction('session','readwrite');
-      t.objectStore('session').put({take,duration,macros:readMacros(),takeIsDemo,takeNative,creativeSettings:Object.fromEntries(['arp','bpm','midiEcho','audioDelay','reverbRoom','audioFelt','vinyl'].map(id=>[id,$(id).value]))},'last');
+      t.objectStore('session').put({take,duration,macros:readMacros(),takeIsDemo,takeNative,creativeSettings:Object.fromEntries(['arp','bpm','midiEcho','audioDelay','reverbRoom','audioFelt','vinyl','fxLevel'].map(id=>[id,$(id).value]))},'last');
       t.oncomplete=ok;t.onerror=()=>no(t.error);t.onabort=()=>no(t.error);
     });
     d.close();
@@ -860,8 +900,8 @@ async function restore(){
     d.close();
     if(!r)return;
     take=r.take||[];duration=r.duration||0;takeIsDemo=r.takeIsDemo===true;takeNative=r.takeNative||null;
-    for(const id of ['arp','bpm','midiEcho','audioDelay','reverbRoom','audioFelt','vinyl'])if(r.creativeSettings?.[id]!=null)$(id).value=r.creativeSettings[id];
-    for(const n of ['bpm','midiEcho','audioDelay','audioFelt','vinyl'])$(n+'Value').textContent=$(n).value+(n==='bpm'?' BPM':' %');
+    for(const id of ['arp','bpm','midiEcho','audioDelay','reverbRoom','audioFelt','vinyl','fxLevel'])if(r.creativeSettings?.[id]!=null)$(id).value=r.creativeSettings[id];
+    for(const n of ['bpm','midiEcho','audioDelay','audioFelt','vinyl','fxLevel'])$(n+'Value').textContent=$(n).value+(n==='bpm'?' BPM':' %');
     creative.configure(creativeOptions());
     applyMacros(r.macros||legacyMacros(r.settings||{}));
     update();
@@ -873,7 +913,7 @@ function saveSoon(){clearTimeout(saveTimer);saveTimer=setTimeout(()=>{if(!rec)vo
 // ---------- cycle de vie ----------
 // Les événements devicechange peuvent aussi provenir des permissions ou de l'ouverture USB.
 // MasterLive surveille la piste audio elle-même ; ne pas interrompre une capture saine.
-navigator.mediaDevices?.addEventListener('devicechange',()=>{if(!openingUSB&&!rec&&!busy&&!finishingPCM)void outputs().catch(()=>{});});
+navigator.mediaDevices?.addEventListener('devicechange',()=>{if(!openingUSB&&!rec&&!busy&&!finishingPCM)void outputs().then(update).catch(()=>{});});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){if(rec)stopRecord();stopNative();void shutdownAcoustic('Application masquée. Clavier restauré si USB disponible.');}});
 window.addEventListener('pagehide',()=>{
   stopNative();void shutdownAcoustic();
@@ -881,7 +921,7 @@ window.addEventListener('pagehide',()=>{
   captureCancel?.();
   if(rec)stopRecord();
 });
-applyMacros(DEFAULT_MACROS);update();void restore();void outputs().catch(()=>{});
+applyMacros(DEFAULT_MACROS);update();void restore();void outputs().then(update).catch(()=>{});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(e=>console.warn('PWA',e));
 </script></body></html>
 
