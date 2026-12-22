@@ -219,11 +219,11 @@ export class MasterLive {
     this.matter?.stop();
     if (this.matterGain) {
       this.matterGain.gain.cancelScheduledValues(this.c.currentTime);
-      this.matterGain.gain.setValueAtTime(0, this.c.currentTime);
+      this.matterGain.gain.setTargetAtTime(0, this.c.currentTime, .005);
     }
     if (this.wet) {
       this.wet.gain.cancelScheduledValues(this.c.currentTime);
-      this.wet.gain.setValueAtTime(0, this.c.currentTime);
+      this.wet.gain.setTargetAtTime(0, this.c.currentTime, .008);
     }
   }
 
@@ -294,3 +294,4 @@ export class MasterLive {
     if (c && c.state !== 'closed') await c.close().catch(() => {});
   }
 }
+
