@@ -20,16 +20,16 @@ const corners=[0,25,50,75,100];
 let checked=0;
 for(const felt of corners)for(const warmth of corners)for(const mechanics of corners)for(const resonance of corners)for(const space of corners)for(const intensity of [0,100]){
   const p=acousticParams({felt,warmth,mechanics,resonance,space,intensity});
-  for(const key of ['cutoff','wetCut','lowShelf','presence','air','wet','seconds','room','width','spread','texture','limiter','reverbCC','chorusCC']){
+  for(const key of ['cutoff','wetCut','lowShelf','presence','air','wet','seconds','room','width','spread','limiter','reverbCC','chorusCC']){
     assert.ok(Number.isFinite(p[key]),key+' fini');
   }
   assert.ok(p.cutoff>=1800&&p.cutoff<=12000,'cutoff borné');
   assert.ok(p.seconds>=1.1&&p.seconds<=3.6,'IR bornée');
   assert.ok(p.width>=1&&p.width<=1.6,'largeur bornée');
   assert.ok(p.wet>=0&&p.wet<=.6,'wet borné');
-  assert.ok(p.lowShelf>=1&&p.lowShelf<=8,'graves bornés');
+  assert.ok(p.lowShelf>=0&&p.lowShelf<=8,'graves bornés');
   assert.ok(p.reverbCC>=0&&p.reverbCC<=127&&p.chorusCC>=0&&p.chorusCC<=127,'CC bornés');
-  assert.ok(p.matter.attack>=0&&p.matter.attack<=1&&p.matter.release<=1&&p.matter.pedal<=1);
+  assert.ok(p.matter.release>=0&&p.matter.release<=.12&&p.matter.pedal<=.09&&!('attack' in p.matter)&&!('texture' in p));
   checked++;
 }
 assert.ok(checked===corners.length**5*2);
@@ -39,7 +39,7 @@ assert.ok(acousticParams({...{felt:90},warmth:50,mechanics:25,resonance:40,space
 assert.ok(acousticParams({felt:20,warmth:95,mechanics:25,resonance:40,space:50,intensity:100}).lowShelf>base.lowShelf,'Chaleur arrondit les basses');
 assert.ok(acousticParams({felt:20,warmth:50,mechanics:25,resonance:95,space:50,intensity:100}).seconds>base.seconds,'Résonance prolonge');
 assert.ok(acousticParams({felt:20,warmth:50,mechanics:25,resonance:40,space:95,intensity:100}).width>base.width,'Espace élargit');
-assert.ok(acousticParams({felt:20,warmth:50,mechanics:95,resonance:40,space:50,intensity:100}).matter.attack>base.matter.attack,'Mécaniques présentes');
+assert.ok(acousticParams({felt:20,warmth:50,mechanics:95,resonance:40,space:50,intensity:100}).matter.release>base.matter.release,'Mécaniques présentes');
 assert.ok(acousticParams({felt:20,warmth:50,mechanics:25,resonance:40,space:50,intensity:50}).wet<base.wet,'Intensité module le mélange');
 assert.equal(acousticParams({felt:20,warmth:50,mechanics:25,resonance:40,space:50,intensity:0}).wet,0,'Intensité 0 = piano original');
 

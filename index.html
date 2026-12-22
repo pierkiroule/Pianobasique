@@ -113,7 +113,7 @@ let preview=null,previewDry=null,previewPCM=null,usbBuffer=null,masterBlob=null,
 let captureCache=null,takeIsDemo=false,captureCancel=null,operation=null,operationSeq=0;
 let livePCM=false,pcmGeneration=0,finishingPCM=false,openingUSB=false,scanTimer=0;
 let spatialEvents=[],spatialOffset=0,fxOn=false,lastCc=null,showDry=false,masterLoaded=false,ccTimer=0;
-let env=null, takeNative=null;
+let env=null, takeNative=null, connecting=false, pcmFinishTask=null;
 const native=new YamahaLive();
 for(let i=0;i<16;i++){
   $('nativeSource').add(new Option('Canal '+(i+1),i));
@@ -237,7 +237,7 @@ function ports(){
   }
   fillSelect('midiIn',midi.inputs);fillSelect('midiOut',midi.outputs);
   bindInput();
-  if(rec&&input&&input.state!=='connected')stopRecord();
+  if(rec&&(!input||input.state!=='connected'))stopRecord();
 }
 function bindInput(){
   if(input)input.onmidimessage=null;
@@ -279,7 +279,8 @@ function resetCc(){
 // ---------- connexion ----------
 $('connect').onclick=async()=>{
   clearError();
-  if(busy||rec||openingUSB)return;
+  if(busy||rec||openingUSB||connecting)return;
+  connecting=true;update();
   try{
     if(!navigator.requestMIDIAccess)throw Error('Web MIDI indisponible. Utilise Chrome ou Edge en HTTPS.');
     if(!midi){
@@ -299,6 +300,8 @@ $('connect').onclick=async()=>{
         if(!stopNative())throw Error('Local Control non rétabli.');
       }
       await shutdownAcoustic();
+      await input.open();await out.open();
+      if(document.hidden||input.state!=='connected'||out.state!=='connected')throw Error('Connexion MIDI interrompue.');
       $('player').pause();
       const c=nativeConfig();
       native.start(out,c.voice,c.source,c.channel,c.params);
@@ -309,6 +312,7 @@ $('connect').onclick=async()=>{
       if(!acoustic.active)await openAudio();
     }
   }catch(e){error(e);}
+  finally{connecting=false;update();}
 };
 $('nativeOff').onclick=()=>{if(rec)stopRecord();const ok=stopNative();if(ok)$('hint').textContent='Local Control ON envoyé. Clavier autonome.';update();};
 $('usbCapture').onclick=async()=>{try{if(native.active&&!acoustic.active)await openAudio(true);}catch(e){error(e);}};
@@ -316,6 +320,7 @@ for(const id of ['nativeMode','nativeVoice','nativeSource','nativeChannel'])$(id
   stopNative();void shutdownAcoustic('Configuration modifiée. Reconnecte le piano.');update();
 };
 async function openAudio(captureOnly=false){
+  if(openingUSB)return;
   openingUSB=true;update();
   try{
     if(!navigator.mediaDevices?.getUserMedia)throw Error('Audio USB indisponible sur ce navigateur.');
@@ -328,8 +333,7 @@ async function openAudio(captureOnly=false){
     for(const d of inputs)$('usbIn').add(new Option(d.label||'Entrée audio',d.deviceId));
     const yamaha=inputs.filter(d=>/yamaha|clavinova|clp|piano/i.test(d.label));
     const usb=inputs.filter(d=>/usb/i.test(d.label));
-    const clean=inputs.filter(d=>!/micro|interne|built-?in|webcam|line in/i.test(d.label||''));
-    $('usbIn').value=inputs.some(d=>d.deviceId===previousUSB)?previousUSB:yamaha.length===1?yamaha[0].deviceId:usb.length===1?usb[0].deviceId:clean.length===1?clean[0].deviceId:'';
+    $('usbIn').value=inputs.some(d=>d.deviceId===previousUSB)?previousUSB:yamaha.length===1?yamaha[0].deviceId:usb.length===1?usb[0].deviceId:'';
     await outputs();
     if(!$('usbIn').value){$('advanced').open=true;throw Error('Entrée USB du piano ambiguë. Choisis-la dans Connexion avancée.');}
     acoustic.setMode('natural');
@@ -369,6 +373,9 @@ async function runScan(){
   update();
 }
 async function shutdownAcoustic(message){
+  clearInterval(scanTimer);
+  if(rec&&livePCM)stopRecord();
+  if(pcmFinishTask)await pcmFinishTask;
   if(acoustic.active||acoustic.opening){await acoustic.close();resetCc();fxOn=false;}
   if(message)$('diag').textContent=message;
   update();
@@ -406,7 +413,7 @@ function stopRecord(){
   }
   for(const [k,v] of open)for(let i=0;i<v;i++)take.push({t:duration,d:[128+(k>>7),k%128,0]});
   for(const p of pedals)take.push({t:duration,d:[176+(p>>7),p%128,0]});
-  if(livePCM){livePCM=false;void finishLivePCM(pcmGeneration);}
+  if(livePCM){livePCM=false;pcmFinishTask=finishLivePCM(pcmGeneration).finally(()=>{pcmFinishTask=null;});}
   update();void save();
 }
 $('stop').onclick=stopRecord;
@@ -430,16 +437,24 @@ $('demo').onclick=()=>{
 
 // ---------- rendu et écoute ----------
 function stale(){
+  const player=$('player');
+  if(player.dataset.url){player.pause();URL.revokeObjectURL(player.dataset.url);delete player.dataset.url;player.removeAttribute('src');player.load();}
   preview=null;previewDry=null;previewPCM=null;masterBlob=null;env=null;showDry=false;masterLoaded=false;
   $('ab').textContent='Original';update();
 }
 async function task(fn,kind){
-  if(busy||rec||finishingPCM||openingUSB||acoustic.scanning)return;
+  if(busy||rec||finishingPCM||openingUSB||connecting||acoustic.scanning)return;
   busy=true;
   const op={kind,id:++operationSeq,cancelled:false};
   operation=op;clearError();update();
   try{await fn(op);}catch(e){if(!op.cancelled)error(e);}
   finally{if(operation===op)operation=null;busy=false;update();}
+}
+function renderParams(){
+  // La capture Yamaha contient déjà le feutre joué : ne pas appliquer un deuxième feutrage.
+  if(!takeNative)return params;
+  const applied=acousticParams({...readMacros(),felt:0});
+  return {...applied,cutoff:20000,preset:'natural'};
 }
 async function renderPreview(op){
   if(native.active&&!stopNative())throw Error('Rétablis Local Control avant le rendu.');
@@ -457,6 +472,7 @@ async function renderPreview(op){
     $('hint').textContent='Préparation du son du piano…';
     const cached=captureCache;
     if(!cached){
+      if(!$('usbIn').value)await openAudio(true);
       await shutdownAcoustic('Audio coupé pour le rendu.');
       dry=await capturePiano(events);
     }else dry=cached.buffer;
@@ -465,14 +481,15 @@ async function renderPreview(op){
     captureCache={buffer:dry,offset};
   }
   if(op.cancelled)return;
-  const processed=params.intensity>0?normalize(await demoAcoustics(dry,events,{space:'natural',params,impulse:makeImpulse,offset,matter:materialRenderer}),.89,3,.125):dry;
+  const processed=params.intensity>0?normalize(await demoAcoustics(dry,events,{space:'natural',params:renderParams(),impulse:makeImpulse,offset,matter:materialRenderer}),.89,3,.125):dry;
   if(op.cancelled)return;
   usbBuffer=dry;spatialEvents=events.slice();spatialOffset=offset;
   previewPCM=processed;previewDry=wav(dry);preview=wav(processed);
   env=envelope(events,duration||events.reduce((m,e)=>Math.max(m,e.t),0));
   masterBlob=null;masterLoaded=false;
   await assignAudio($('player'),preview);
-  $('hint').textContent=(takeIsDemo?'Démo':'Piano')+' · '+(params.intensity>0?'augmenté':'original')+' · WAV 24 bits.';
+  $('ab').textContent=takeNative?'Capture Yamaha':'Original';
+  $('hint').textContent=(takeIsDemo?'Démo':'Piano')+' · '+(params.intensity>0?'augmenté':takeNative?'capture Yamaha':'original')+' · WAV 24 bits.';
   update();
 }
 $('listen').onclick=()=>task(async op=>{
@@ -486,7 +503,7 @@ $('listen').onclick=()=>task(async op=>{
 $('ab').onclick=()=>{
   if(!preview||!previewDry)return;
   showDry=!showDry;masterLoaded=false;
-  $('ab').textContent=showDry?'Augmenté':'Original';
+  $('ab').textContent=showDry?'Augmenté':takeNative?'Capture Yamaha':'Original';
   const el=$('player'),was=!el.paused;
   assignAudio(el,showDry?previewDry:preview).then(()=>{if(was)el.play().catch(()=>{});}).catch(error);
 };
@@ -494,7 +511,7 @@ $('reveal').onclick=()=>task(async op=>{
   await renderPreview(op);
   if(op.cancelled)return;
   $('hint').textContent='Révélation binaurale 360°…';
-  const m=await renderOrizon(usbBuffer,spatialEvents,{space:'360',params,offset:spatialOffset,impulse:makeImpulse,matter:materialRenderer});
+  const m=await renderOrizon(usbBuffer,spatialEvents,{space:'360',params:renderParams(),offset:spatialOffset,impulse:makeImpulse,matter:materialRenderer});
   if(op.cancelled)return;
   normalize(m,.89,3,.125);
   masterBlob=wav(m);
@@ -509,7 +526,7 @@ $('export').onclick=()=>task(async op=>{
   if(masterBlob){download(masterBlob,masterName);return;}
   await renderPreview(op);
   if(op.cancelled)return;
-  const m=await mastering(previewPCM||usbBuffer,params.preset);
+  const m=params.intensity>0?await mastering(previewPCM||usbBuffer,renderParams().preset):previewPCM||usbBuffer;
   if(op.cancelled)return;
   masterBlob=wav(m);
   masterName=takeIsDemo?'pianobasique-demo.wav':'pianobasique.wav';
@@ -579,7 +596,8 @@ function wav(b){
   let o=44;
   const l=b.getChannelData(0),r=b.getChannelData(Math.min(1,b.numberOfChannels-1));
   for(let i=0;i<b.length;i++)for(const x of [l[i],r[i]]){
-    const q=Math.round(clamp(x,-1,1)*8388607);
+    const fade=Math.min(1,i/Math.max(1,b.sampleRate*.004),(b.length-1-i)/Math.max(1,b.sampleRate*.012));
+    const q=Math.round(clamp(x*fade,-1,1)*8388607);
     v.setUint8(o++,q&255);v.setUint8(o++,q>>8&255);v.setUint8(o++,q>>16&255);
   }
   return new Blob([bytes],{type:'audio/wav'});
@@ -722,12 +740,7 @@ async function finishLivePCM(g){
     const b=await acoustic.stopRecording();
     if(!b||g!==pcmGeneration)throw Error('Capture PCM indisponible.');
     captureCache={buffer:b,offset:0};usbBuffer=b;spatialEvents=take.slice();spatialOffset=0;
-    const processed=params.intensity>0?normalize(await demoAcoustics(b,spatialEvents,{space:'natural',params,impulse:makeImpulse,offset:0,matter:materialRenderer}),.89,3,.125):b;
-    if(g!==pcmGeneration)return;
-    previewPCM=processed;preview=wav(processed);previewDry=wav(b);masterBlob=null;masterLoaded=false;
-    env=envelope(spatialEvents,duration);
-    await assignAudio($('player'),preview);
-    $('hint').textContent='Capture live prête · '+b.sampleRate+' Hz · Original / Augmenté disponibles.';
+    $('hint').textContent='Capture live prête · '+b.sampleRate+' Hz · touche Écouter pour le rendu.';
   }catch(e){error(e);}
   finally{finishingPCM=false;update();}
 }
@@ -758,21 +771,22 @@ $('chooseSink').onclick=async()=>{
 // ---------- état ----------
 function update(){
   const hasTake=take.some(on);
-  $('connect').disabled=busy||rec||openingUSB||finishingPCM||acoustic.scanning||native.active;
+  $('connect').disabled=busy||rec||openingUSB||finishingPCM||acoustic.scanning||native.active||connecting;
   $('nativeOff').hidden=!native.active&&!native.needsLocalOn;
   $('nativeOff').disabled=busy||openingUSB||finishingPCM;
   $('usbCapture').hidden=!native.active||acoustic.active;
   $('usbCapture').disabled=busy||rec||openingUSB||finishingPCM;
-  for(const id of ['nativeMode','nativeVoice','nativeSource','nativeChannel','midiIn','midiOut','neutral'])$(id).disabled=rec||busy||openingUSB||finishingPCM;
+  for(const id of ['nativeMode','nativeVoice','nativeSource','nativeChannel','midiIn','midiOut','neutral'])$(id).disabled=rec||busy||openingUSB||finishingPCM||connecting;
   $('nativeVoice').disabled||=native.active;
   $('nativeSource').disabled||=native.active;
   $('nativeChannel').disabled||=native.active;
-  $('demo').disabled=busy||rec||openingUSB||finishingPCM;
-  $('record').disabled=rec||busy||!input||openingUSB||finishingPCM;
+  $('demo').disabled=busy||rec||openingUSB||finishingPCM||connecting;
+  $('record').disabled=rec||busy||!input||openingUSB||finishingPCM||connecting||native.needsLocalOn&&!native.active;
   $('stop').disabled=!rec;
-  $('listen').disabled=rec||busy||!hasTake;
-  $('reveal').disabled=rec||busy||!hasTake;
-  $('export').disabled=rec||busy||!(hasTake||preview);
+  const blocked=rec||busy||openingUSB||finishingPCM||connecting||acoustic.scanning;
+  $('listen').disabled=blocked||!hasTake;
+  $('reveal').disabled=blocked||!hasTake||params.intensity===0;
+  $('export').disabled=blocked||!(hasTake||preview);
   $('midiExport').disabled=!take.length||rec||busy;
   for(const m of MACROS)$(m.id).disabled=busy||rec;
   $('ab').hidden=!(preview&&previewDry);
@@ -824,7 +838,9 @@ let saveTimer=0;
 function saveSoon(){clearTimeout(saveTimer);saveTimer=setTimeout(()=>{if(!rec)void save();},400);}
 
 // ---------- cycle de vie ----------
-navigator.mediaDevices?.addEventListener('devicechange',()=>{void shutdownAcoustic('Périphérique audio modifié. Reconnecte le piano.');});
+// Les événements devicechange peuvent aussi provenir des permissions ou de l'ouverture USB.
+// MasterLive surveille la piste audio elle-même ; ne pas interrompre une capture saine.
+navigator.mediaDevices?.addEventListener('devicechange',()=>{if(!openingUSB&&!rec&&!busy&&!finishingPCM)void outputs().catch(()=>{});});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){if(rec)stopRecord();stopNative();void shutdownAcoustic('Application masquée. Clavier restauré si USB disponible.');}});
 window.addEventListener('pagehide',()=>{
   stopNative();void shutdownAcoustic();

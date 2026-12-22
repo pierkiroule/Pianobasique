@@ -1,13 +1,13 @@
 // Six macros -> one coherent acoustic state. Audio only: no voice change, no extra instrument.
 export const MACROS = [
-  {id: 'felt', name: 'Feutre', hint: 'Attaque douce, fibre, aigus adoucis'},
+  {id: 'felt', name: 'Feutre', hint: 'Attaque douce, aigus adoucis'},
   {id: 'warmth', name: 'Chaleur', hint: 'Basses rondes, harmoniques riches'},
-  {id: 'mechanics', name: 'Mécaniques', hint: 'Marteaux, relâchements, pédales'},
+  {id: 'mechanics', name: 'Mécaniques', hint: 'Relâchements et pédale réels · niveau discret'},
   {id: 'resonance', name: 'Résonance', hint: 'Vibrations prolongées'},
   {id: 'space', name: 'Espace', hint: 'Micros virtuels, largeur, profondeur'},
   {id: 'intensity', name: 'Intensité', hint: 'Original / augmentation acoustique'}
 ];
-export const DEFAULT_MACROS = {felt: 50, warmth: 50, mechanics: 25, resonance: 40, space: 50, intensity: 100};
+export const DEFAULT_MACROS = {felt: 50, warmth: 50, mechanics: 0, resonance: 40, space: 50, intensity: 100};
 export const NEUTRAL_MACROS = {felt: 0, warmth: 0, mechanics: 0, resonance: 0, space: 0, intensity: 100};
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -32,19 +32,18 @@ export function acousticParams(values = {}) {
     intensity: i,
     cutoff,
     wetCut: Math.min(cutoff, damping),
-    lowShelf: 1.2 + 5.4 * w + 1.2 * r,
-    presence: 1.8 * w - 2.6 * f,
-    air: 1.2 * w - 8.5 * f,
+    lowShelf: (1.2 + 5.4 * w + 1.2 * r) * i,
+    presence: (1.8 * w - 2.6 * f) * i,
+    air: (1.2 * w - 8.5 * f) * i,
     wet: (0.10 + 0.30 * r + 0.10 * s) * i,
     seconds: 1.1 + 2.0 * r + 0.4 * s,
     room: 0.45 + 0.55 * r,
     width: 1 + 0.55 * s,
     spread: 16 + 44 * s,
-    matter: {attack: .55 * m + .30 * f, release: .60 * m, pedal: .50 * m},
-    texture: .5 * m,
+    matter: {release: .12 * m * i, pedal: .09 * m * i},
     limiter: -18 - 2 * i,
-    reverbCC: Math.round(127 * Math.min(1, .12 + .88 * r)),
-    chorusCC: Math.round(127 * Math.min(1, .85 * s)),
+    reverbCC: Math.round(127 * Math.min(1, .12 + .88 * r) * i),
+    chorusCC: Math.round(127 * Math.min(1, .85 * s) * i),
     preset: f > .55 ? 'warm' : f < .15 && w > .4 ? 'clear' : 'natural'
   };
 }

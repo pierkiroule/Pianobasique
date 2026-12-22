@@ -21,7 +21,7 @@ for(const dead of ['MORPHOSES','arpMode','echoCount','harmonyMix','voiceMessages
 assert.ok(script.includes('for(const m of MACROS)'),'Curseurs générés depuis les macros');
 assert.ok(script.includes("$('macroList').append(label)"));
 assert.ok(script.includes('acoustic.enable();fxOn=true;'),'Activation automatique après le test anti-larsen');
-assert.ok(script.includes('webcam')&&script.includes('micro'),'Jamais un microphone choisi automatiquement');
+assert.ok(script.includes('yamaha.length===1')&&script.includes('usb.length===1')&&!script.includes('clean.length===1'),'Sélection automatique USB limitée aux ports identifiés');
 
 const cap=script.slice(script.indexOf('async function capturePiano('),script.indexOf('async function finishLivePCM('));
 assert.ok(cap.length>500,'Capture USB présente');
@@ -57,4 +57,9 @@ for(const msg of msgs){
   assert.ok(msg[1]>=0&&msg[1]<=127&&msg[2]>=0&&msg[2]<=127);
 }
 assert.ok(!msgs.some(msg=>msg[1]===0||msg[1]===32),'Aucun Bank Select');
-console.log('Vue unique, DOM, prise MIDI, pédale, SMF et voix physique intacte : OK');
+assert.match(script,/if\(native.active&&!stopNative\(\)\)/,'Retour Local Control avant le rendu');
+assert.match(script,/if\(pcmFinishTask\)await pcmFinishTask/,'Fin PCM attendue avant fermeture');
+assert.match(script,/if\(!takeNative\)return params/,'Traitement natif distinct');
+assert.match(script,/felt:0/,'Pas de double Feutre à la capture Yamaha');
+console.log('Vue unique, DOM, MIDI, sauvegarde PCM, transitions et SMF : OK');
+

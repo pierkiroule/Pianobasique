@@ -16,9 +16,9 @@ Chaque curseur est une macro : il pilote plusieurs paramètres audio et MIDI à 
 
 | Curseur | Sous le capot |
 | --- | --- |
-| **Feutre** | Pilote CC74, vélocité et CC67 en mode Yamaha ; atténue les aigus (passe-bas progressif), ajoute l'attaque fibreuse procédurale, adoucit la démo, décale la texture vers le feutre |
+| **Feutre** | Pilote CC74, vélocité et CC67 en mode Yamaha ; atténue les aigus (passe-bas progressif), adoucit la démo,  |
 | **Chaleur** | Relève les graves (low-shelf), enrichit le bas-médium, réchauffe la teinte du O•°, ouvre légèrement le filtre |
-| **Mécaniques** | Monte le bus marteaux / relâchements / pédales et la densité de grains procéduraux, sur des échantillons Salamander réels |
+| **Mécaniques** | Monte uniquement les relâchements et la pédale forte Salamander, à niveau discret. Aucun bruit d’attaque ni grain généré. |
 | **Résonance** | Allonge la réponse impulsionnelle (1,1 à 3,5 s), élargit le retour wet, envoie CC91 au moteur du piano |
 | **Espace** | Élargit la matrice mid/side, ajoute un délai Haas court sur le côté, ouvre les azimuts binauriaux, envoie CC93 |
 | **Intensité** | Mélange piano original / augmentation, à 100 % par défaut ; à 0 %, la morphose est neutre (voix MIDI sélectionnée en mode Yamaha) |
@@ -50,7 +50,7 @@ Les autres nuances (Chaleur, Mécaniques, Résonance, Espace) sont réservées a
 ## Moteur
 
 - **MasterLive** (`master-live.js`) : contexte `interactive`, entrée USB, worklet de capture, filtre, réverbération convolutive wet-only, micros virtuels, limiteur, bus mécaniques indépendant. L'IR est régénérée avec anti-rebond quand la Résonance change.
-- **Matière** (`matter.js`) : cinq échantillons de mécaniques (relâchements, pédales) et attaques fibreuses procédurales, pool de 24 voix.
+- **Matière** (`matter.js`) : cinq échantillons de mécaniques réelles (relâchements, pédale forte), fondus courts et densité limitée.
 - **Espace** (`spatial.js`) : profils de registres, HRTF 180°/360°, micros virtuels mid/side avec délai Haas court, rendu offline complet.
 - **Démo** (`demo-piano.js`) : huit échantillons Ogg, rendu offline, même traitement que le piano réel.
 - **Macros** (`macros.js`) : normalisation, paramètres acoustiques bornés, contrôleurs MIDI sûrs, visuel du O•°, enveloppe de lecture, compatibilité des anciennes prises.
@@ -59,7 +59,7 @@ Le traitement hors ligne est complet : filtre, shelves, wet, mécaniques, spatia
 
 ## Mécaniques et crédits
 
-Cinq échantillons Ogg mono (environ 42 Ko) : mécaniques réelles Salamander Grand Piano, **CC BY 3.0** (et non CC0). Crédits dans [mechanics/SOURCES.md](mechanics/SOURCES.md). Les attaques feutrées et les grains procéduraux sont originaux.
+Cinq échantillons Ogg mono (environ 42 Ko) : mécaniques réelles Salamander Grand Piano, **CC BY 3.0** (et non CC0). Crédits dans [mechanics/SOURCES.md](mechanics/SOURCES.md). Aucun bruit procédural n'est généré. Les mécaniques additionnelles sont désactivées par défaut.
 
 ## Tests
 
@@ -78,5 +78,9 @@ Les tests couvrent les bornes et la monotonicité des six macros, la sélection 
 
 ## PWA
 
-GitHub Pages, déployé depuis `main`. Cache `pianobasique-o-v9` : toute modification d'asset impose de changer ce nom pour rafraîchir les installations existantes. Les prises sont conservées dans IndexedDB ; les sessions enregistrées avec l'ancienne interface sont relues et converties en macros.
+GitHub Pages, déployé depuis `main`. Cache `pianobasique-o-v10` : toute modification d'asset impose de changer ce nom pour rafraîchir les installations existantes. Les prises sont conservées dans IndexedDB ; les sessions enregistrées avec l'ancienne interface sont relues et converties en macros.
 
+
+## Consolidation V10
+
+Les mécaniques ne génèrent plus de bruit synthétique ni de grain. Les seuls sons ajoutés, si le curseur est activé, sont des échantillons réels, avec fondus de 12 ms, gain plafonné, au plus trois déclenchements par fenêtre de 80 ms. Le mode Yamaha garde son effet natif pendant le jeu. Au rendu, le feutre déjà enregistré n'est pas appliqué une deuxième fois. La capture PCM se termine avant la fermeture du moteur et le rendu est lancé à la demande. Les commandes de connexion et de rendu sont verrouillées pendant les transitions. Les sons du piano réel et les anciennes prises MIDI restent conservés.
