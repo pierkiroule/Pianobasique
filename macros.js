@@ -26,16 +26,16 @@ export function normalizeMacros(values = {}) {
 // Every macro moves several parameters at once so the difference is audible, not cosmetic.
 export function acousticParams(values = {}) {
   const v = normalizeMacros(values), {felt: f, warmth: w, mechanics: m, resonance: r, space: s, intensity: i} = v;
-  const cutoff = clamp(11500 * (1 - .62 * f) * (1 + .12 * w), 1800, 12000);
+  const cutoff = clamp(15000 * (1 - .38 * f) * (1 + .12 * w), 7800, 16000);
   const damping = clamp(6800 - 3600 * f + 1300 * w, 1800, 9000);
   return {
     macros: v,
     intensity: i,
     cutoff,
     wetCut: Math.min(cutoff, damping),
-    lowShelf: (1.2 + 5.4 * w + 1.2 * r) * i,
+    lowShelf: (.25 + 4.4 * w + .9 * r) * i,
     presence: (1.8 * w - 2.6 * f) * i,
-    air: (1.2 * w - 8.5 * f) * i,
+    air: (1.2 * w - 4.5 * f) * i,
     wet: (0.10 + 0.30 * r + 0.10 * s) * i,
     seconds: 1.1 + 2.0 * r + 0.4 * s,
     room: 0.45 + 0.55 * r,
@@ -161,10 +161,16 @@ export class YamahaLive {
     this.cc(74,this.state.brightness,this.channel,true);
     this.cc(67,Math.max(this.physicalSoft,this.state.soft),this.channel,true);
   }
-  receive(d){
+  accepts(d){
     if(!this.active||d.length!==3||d[0]>=240||(d[0]&15)!==this.source)return false;
     const t=d[0]&240,key=d.join(','),when=this.echo.get(key);
     if(when!==undefined&&this.now()-when<4){this.echo.delete(key);return false;}
+    return t===144||t===128||(t===176&&[64,66,67].includes(d[1]));
+  }
+  receive(d){return this.accepts(d)&&this.play(d);}
+  play(d){
+    if(!this.active)return false;
+    const t=d[0]&240;
     if(t===144&&d[2]>0){
       this.send([144|this.channel,d[1],nativeVelocity(d[2],this.state.felt,this.state.softness)],true);this.notes.add(d[1]);return true;
     }
@@ -193,4 +199,87 @@ export class YamahaLive {
     this.notes.clear();this.last.clear();this.echo.clear();this.physicalSoft=0;
     return !this.needsLocalOn;
   }
+}
+
+
+// Creative MIDI is upstream of the Yamaha bridge; only actually emitted events are recorded.
+// No extra voice/channel, feedback, or endless scheduling.
+export class CreativeMidi {
+  constructor(emit,{later=setTimeout,cancel=clearTimeout}={}){
+    this.emit=emit;this.later=(fn,ms)=>later(fn,ms);this.cancel=id=>cancel(id);this.held=new Map();this.sounding=new Map();this.timers=new Set();this.index=0;
+    this.opts={arp:'off',bpm:80,echo:0};
+  }
+  configure(opts){this.reset();this.opts=opts;}
+  schedule(fn,ms){
+    if(this.timers.size>=128)return;
+    const id=this.later(()=>{this.timers.delete(id);fn();},ms);this.timers.add(id);
+  }
+  off(n){
+    const owner=this.sounding.get(n);if(!owner)return;
+    this.sounding.delete(n);this.emit([128|owner.ch,n,0],owner.generated);
+  }
+  attack(ch,n,v,generated=false,gate=0){
+    if(generated&&this.sounding.has(n))return;
+    if(!generated&&this.sounding.has(n))this.off(n);
+    const token={ch,generated};this.sounding.set(n,token);
+    this.emit([144|ch,n,v],generated);
+    if(gate)this.schedule(()=>{if(this.sounding.get(n)===token)this.off(n);},gate);
+  }
+  echo(ch,n,v){
+    const a=this.opts.echo;if(!a)return;
+    const beat=60000/this.opts.bpm;
+    for(let i=1;i<=2;i++)this.schedule(()=>{
+      if(!this.sounding.has(n)&&!this.held.has(n))this.attack(ch,n,Math.max(1,Math.round(v*a*.62**(i-1))),true,Math.min(180,beat*.25));
+    },beat*.5*i);
+  }
+  tick(){
+    if(!this.held.size||this.opts.arp==='off'){this.running=false;return;}
+    const keys=[...this.held.keys()].sort((a,b)=>a-b);
+    if(this.opts.arp==='down')keys.reverse();
+    if(this.opts.arp==='updown'&&keys.length>2)keys.push(...keys.slice(1,-1).reverse());
+    const n=keys[this.index++%keys.length],{ch,v}=this.held.get(n),step=30000/this.opts.bpm;
+    this.attack(ch,n,v,true,step*.68);this.schedule(()=>this.tick(),step);
+  }
+  handle(d){
+    const t=d[0]&240,ch=d[0]&15,n=d[1],v=d[2];
+    if(t===176){this.emit(d,false);return;}
+    if(t===144&&v){
+      this.held.set(n,{ch,v});
+      if(this.opts.arp!=='off'){if(!this.running){this.running=true;this.index=0;this.tick();}}
+      else{this.attack(ch,n,v);}
+    }else if(t===128||t===144){
+      const held=this.held.get(n);this.held.delete(n);
+      if(this.opts.arp==='off'&&!this.sounding.get(n)?.generated){this.off(n);if(held)this.echo(ch,n,held.v);}
+      if(this.opts.arp!=='off'&&!this.held.size){
+        // cancel the arp clock and its gates when all keys are released
+        this.reset();
+      }
+    }
+  }
+  reset(){
+    for(const id of this.timers)this.cancel(id);this.timers.clear();
+    for(const n of [...this.sounding.keys()])this.off(n);
+    this.held.clear();this.running=false;this.index=0;
+  }
+}
+
+// Simulated clock for the autonomous demo: no wall timers, same note collision rules.
+export function creativePerformance(events,opts){
+  if(opts.arp==='off'&&!opts.echo)return events;
+  let now=0,id=0;const queue=new Map(),output=[];
+  const fx=new CreativeMidi((d,generated)=>output.push({t:now,d,...(generated?{generated:true}:{})}),{
+    later:(fn,ms)=>{queue.set(++id,{id,fn,t:now+ms});return id;},cancel:i=>queue.delete(i)
+  });
+  fx.configure(opts);
+  function flush(until){
+    let iterations=0;
+    while(queue.size&&iterations++<20000){
+      const next=[...queue.values()].sort((a,b)=>a.t-b.t||a.id-b.id)[0];
+      if(next.t>until)break;
+      queue.delete(next.id);now=next.t;next.fn();
+    }
+  }
+  for(const e of events){flush(e.t);now=e.t;fx.handle(e.d);}
+  flush(now+2000);fx.reset();
+  return output;
 }
