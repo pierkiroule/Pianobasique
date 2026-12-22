@@ -45,6 +45,7 @@ export class MasterLive {
     this.notes = [];
     this.generation = 0;
     this.recording = false;
+    this.ambientPaused=false;
   }
 
   setParams(params) {
@@ -80,6 +81,7 @@ export class MasterLive {
     this.verified = false;
     this.enabled = false;
     this.stats = [];
+    this.ambientPaused=false;this.notes=[];
     this.feedbackFrames = 0; this.lastNoteAt = 0; this.last = null;
     this.signal = 0;
     this.distinct = false;
@@ -131,13 +133,17 @@ export class MasterLive {
       this.delay=delayTaps(c,this.node,this.delayGate,p.delayTime||.375);
       this.delayGate.connect(limiter);
       this.matterGain = c.createGain(); this.matterGain.gain.value = 0; this.matterGain.connect(limiter);
-      this.ambientGain = ambienceBus(c,limiter);
+      // Output-only ambience: never fed by the USB input or the wet return gate.
+      this.ambientMeter=c.createAnalyser();this.ambientMeter.fftSize=1024;
+      this.ambientMeter.connect(c.destination);
+      this.ambientGain = ambienceBus(c,this.ambientMeter);
+      this.ambientData=new Float32Array(1024);
       this.matter = new PianoMatter(c, this.matterGain, p);
       void this.matter.prepare().catch(() => {});
       this.node.port.onmessage = ({data}) => this.message(data);
       this.node.onprocessorerror = () => this.fail('Processeur audio interrompu. MIDI seul.');
       track.onended = () => this.fail('Entrée USB déconnectée. MIDI seul.');
-      track.onmute = () => this.fail('Entrée USB interrompue. MIDI seul.');
+      track.onmute = () => {if(this.recording)this.captureInvalid=true;this.mute();this.verified=false;this.report('Entrée USB interrompue. FX coupés, ambiance indépendante.');};
       c.onstatechange = () => { if (this.active && c.state !== 'running') this.fail('Audio suspendu. MIDI seul.'); };
       this.active = true;
       this.timer = setInterval(() => this.adapt(), 200);
@@ -181,6 +187,7 @@ export class MasterLive {
     if (!this.active || this.recording || this.scanning) throw Error('Audio indisponible pour le test.');
     if (this.signal < .001) throw Error('Jouer quelques notes : aucun signal du piano détecté.');
     this.scanning = true;
+    this.pauseAmbience();
     this.mute();
     this.verified = false;
     const c = this.c, g = this.generation;
@@ -214,26 +221,27 @@ export class MasterLive {
   }
 
   note(d,mechanics=true) {
-    if (!this.enabled || !this.verified || !this.active) return;
+    if (!this.active) return;
     if ((d[0] & 240) === 144 && d[2] > 0) {this.lastNoteAt=performance.now();this.notes.push({t:this.lastNoteAt,v:d[2],n:d[1]});}
-    if(mechanics)this.matter?.trigger([d[0]&240,d[1],d[2]], this.c.currentTime + .004, this.params || DEFAULTS);
+    if(mechanics&&this.enabled&&this.verified)this.matter?.trigger([d[0]&240,d[1],d[2]], this.c.currentTime + .004, this.params || DEFAULTS);
   }
 
   adapt() {
-    if (!this.enabled || !this.verified || !this.active) return;
+    if(!this.active)return;
+    const t=performance.now();
+    this.notes=this.notes.filter(n=>t-n.t<1800);
+    const density=this.notes.length,level=this.last?.rms||0,now=this.c.currentTime;
+    if(this.ambientSource&&!this.ambientPaused)this.ambientGain?.gain.setTargetAtTime(ambienceGain(this.ambienceLevel,density,level),now,.12);
+    if (!this.enabled || !this.verified) return;
     if (performance.now() - (this.lastStatsAt || 0) > 500) {
       this.mute();
       this.verified = false;
       this.report('Analyse audio interrompue. Retour coupé.');
       return;
     }
-    const p = this.params || DEFAULTS, t = performance.now();
-    this.notes = this.notes.filter(n => t - n.t < 1800);
-    const density = this.notes.length, level = this.last?.rms || 0;
+    const p = this.params || DEFAULTS;
     const gain = fxLevels(p,density,level,true);
-    const now=this.c.currentTime;
     this.delayGate?.gain.setTargetAtTime(gain.delay,now,.08);
-    this.ambientGain?.gain.setTargetAtTime(ambienceGain(this.ambienceLevel,density,level),now,.12);
     if (this.matterGain) this.matterGain.gain.setTargetAtTime(p.intensity > 0 ? 1 : 0, this.c.currentTime, .03);
     this.wet.gain.setTargetAtTime(gain.wet, this.c.currentTime, .25);
     this.lp.frequency.setTargetAtTime(p.wetCut - Math.min(p.wetCut * .35, density * 120), this.c.currentTime, .3);
@@ -265,16 +273,19 @@ export class MasterLive {
   }
 
   setAmbience(buffer,level) {
-    if(buffer!==this.ambience){this.stopAmbience();this.ambience=buffer; if(this.enabled)this.startAmbience();}
-    this.ambienceLevel=level;
+    if(buffer!==this.ambience){this.stopAmbience();this.ambience=buffer;}
+    this.ambienceLevel=level;this.startAmbience();
     this.adapt();
   }
 
   startAmbience(){
-    if(!this.enabled||!this.verified||!this.ambience||!this.ambientGain||this.ambientSource)return;
+    if(!this.active||this.scanning||this.ambientPaused||!this.ambience||!this.ambientGain||this.ambientSource)return;
     this.ambientSource=ambienceLoop(this.c,this.ambience,this.ambientGain);
   }
 
+  pauseAmbience(){this.ambientPaused=true;this.stopAmbience();}
+  resumeAmbience(){this.ambientPaused=false;this.startAmbience();this.adapt();}
+  ambienceMeter(){return meterRms(this.ambientMeter,this.ambientData);}
   stopAmbience(){
     if(this.ambientSource){this.ambientSource.stop();this.ambientSource=null;}
   }
@@ -295,8 +306,6 @@ export class MasterLive {
     if(this.returnGate){this.returnGate.gain.cancelScheduledValues(this.c.currentTime);this.returnGate.gain.value=0;}
     for(const g of [this.delayGate])if(g){g.gain.cancelScheduledValues(this.c.currentTime);g.gain.value=0;}
     this.matter?.stop();
-    this.stopAmbience();
-    if(this.ambientGain){this.ambientGain.gain.cancelScheduledValues(this.c.currentTime);this.ambientGain.gain.value=0;}
     if (this.matterGain) {
       this.matterGain.gain.cancelScheduledValues(this.c.currentTime);
       this.matterGain.gain.setTargetAtTime(0, this.c.currentTime, .005);
@@ -351,6 +360,7 @@ export class MasterLive {
   async close() {
     ++this.generation;
     this.mute();
+    this.pauseAmbience();
     this.active = false;
     this.verified = false;
     this.recording = false;
@@ -367,7 +377,7 @@ export class MasterLive {
     this.matterGain = null;
     this.returnGate=null;this.outputMeters=null;this.meterData=null;this.outputLabel=null;
     this.delay=null;this.delayGate=null;
-    this.ambientGain=null;
+    this.ambientGain=null;this.ambientMeter=null;this.ambientData=null;
     this.mics = null;
     this.c = null;
     this.wet = null;
@@ -383,6 +393,7 @@ export class MasterLive {
 
 // Output-only texture bus. It never requests an audio input, so it cannot
 // create a USB feedback loop. Kept mutually exclusive with MasterLive.
+function meterRms(node,data){if(!node||!data)return 0;node.getFloatTimeDomainData(data);let e=0;for(const x of data)e+=x*x;return Math.sqrt(e/data.length);}
 export class TextureLive {
   constructor(report=()=>{}){
     this.report=report;this.active=false;this.opening=false;this.generation=0;
@@ -399,7 +410,8 @@ export class TextureLive {
       this.bus=c.createGain();this.bus.gain.value=.85;
       const limit=c.createDynamicsCompressor();limit.threshold.value=-12;limit.ratio.value=5;limit.attack.value=.005;
       this.bus.connect(limit).connect(c.destination);
-      this.gain=ambienceBus(c,this.bus);
+      this.meterNode=c.createAnalyser();this.meterNode.fftSize=1024;this.meterData=new Float32Array(1024);
+      this.meterNode.connect(this.bus);this.gain=ambienceBus(c,this.meterNode);
       this.matter=new PianoMatter(c,this.bus,this.params);
       void this.matter.prepare().catch(()=>{});
       this.active=true;this.notes=[];this.held.clear();this.sustain.clear();
@@ -438,6 +450,7 @@ export class TextureLive {
     this.notes=this.notes.filter(n=>now-n<1800);
     this.gain.gain.setTargetAtTime(ambienceGain(this.level,Math.max(this.notes.length,this.held.size+this.sustain.size)),t,.12);
   }
+  ambienceMeter(){return meterRms(this.meterNode,this.meterData);}
   probe(){
     if(!this.active)throw Error('Sortie audio fermée.');
     const c=this.c,t=c.currentTime+.03;
@@ -445,8 +458,8 @@ export class TextureLive {
     for(const [i,hz] of [440,660].entries()){
       const o=c.createOscillator(),g=c.createGain(),start=t+i*.29;
       o.frequency.value=hz;g.gain.setValueAtTime(0,start);
-      g.gain.linearRampToValueAtTime(.05,start+.03);
-      g.gain.setValueAtTime(.05,start+.16);g.gain.linearRampToValueAtTime(0,start+.23);
+      g.gain.linearRampToValueAtTime(.08,start+.03);
+      g.gain.setValueAtTime(.08,start+.16);g.gain.linearRampToValueAtTime(0,start+.23);
       o.connect(g).connect(this.bus);o.start(start);o.stop(start+.25);
     }
   }
@@ -454,7 +467,7 @@ export class TextureLive {
     ++this.generation;this.active=false;clearInterval(this.timer);
     this.stopLoop();this.matter?.stop();
     if(this.bus){this.bus.gain.cancelScheduledValues(this.c.currentTime);this.bus.gain.value=0;}
-    const c=this.c;this.c=null;this.bus=this.gain=this.matter=null;
+    const c=this.c;this.c=null;this.bus=this.gain=this.matter=this.meterNode=this.meterData=null;
     this.notes=[];this.held.clear();this.sustain.clear();if(c&&c.state!=='closed')await c.close().catch(()=>{});
   }
 }
