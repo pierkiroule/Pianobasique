@@ -1,6 +1,8 @@
 name: Test and deploy PianoBasique
 on:
   push:
+    branches: [main, 'experiment/masterlive-pwa']
+  pull_request:
     branches: [main]
   workflow_dispatch:
 permissions:
@@ -8,7 +10,7 @@ permissions:
   pages: write
   id-token: write
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   test:
@@ -18,12 +20,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: node tests/midi.test.mjs
-      - run: mkdir public && cp index.html public/index.html
+      - run: node tests/midi.test.mjs && node tests/live.test.mjs
+      - run: mkdir public && cp index.html master-live.js live-pcm.js sw.js manifest.webmanifest icon.svg public/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: public
   deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: test
     runs-on: ubuntu-latest
     environment:

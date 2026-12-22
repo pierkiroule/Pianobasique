@@ -1,0 +1,104 @@
+// PianoBasique: no samples or synthetic instrument. Wet-only acoustics.
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+export function makeImpulse(c,seconds=2.2){
+  const n=Math.floor(c.sampleRate*seconds),b=c.createBuffer(2,n,c.sampleRate);
+  for(let ch=0;ch<2;ch++){
+    let seed=1234567+ch*937,lp=0;const a=b.getChannelData(ch);
+    for(let i=Math.floor(c.sampleRate*.025);i<n;i++){
+      seed=(Math.imul(seed,1664525)+1013904223)|0;
+      lp=.58*lp+.42*(seed/2147483648);
+      a[i]=lp*Math.exp(-6.9*i/n);
+    }
+  }return b;
+}
+export class MasterLive{
+  constructor(report){this.report=report;this.active=false;this.verified=false;this.enabled=false;this.amount=.55;this.notes=[];this.generation=0;this.recording=false;}
+  async open(id,sink){
+    if(!id)throw Error('Choisir explicitement l’entrée USB du piano.');
+    if(this.active||this.opening)throw Error('Audio déjà ouvert.');
+    this.opening=true;this.verified=false;this.enabled=false;this.stats=[];this.signal=0;this.distinct=false;const g=++this.generation;
+    try{
+      const c=this.c=new AudioContext({latencyHint:'interactive'});await c.resume();
+      if(sink){if(!c.setSinkId)throw Error('Sélection de sortie audio indisponible.');await c.setSinkId(sink);}
+      const stream=await navigator.mediaDevices.getUserMedia({audio:{deviceId:{exact:id},channelCount:{ideal:2},echoCancellation:false,noiseSuppression:false,autoGainControl:false},video:false});
+      if(g!==this.generation){stream.getTracks().forEach(t=>t.stop());throw Error('Connexion annulée.');}
+      this.stream=stream;const track=stream.getAudioTracks()[0],settings=track.getSettings();
+      if(settings.deviceId!==id||settings.echoCancellation===true||settings.noiseSuppression===true||settings.autoGainControl===true)throw Error('Source USB ou traitement micro non conforme.');
+      await c.audioWorklet.addModule('./live-pcm.js');
+      if(g!==this.generation)throw Error('Connexion annulée.');
+      this.node=new AudioWorkletNode(c,'piano-live-pcm',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],channelCountMode:'max'});
+      this.src=c.createMediaStreamSource(stream);this.src.connect(this.node);
+      // The only route to destination is a fully wet impulse response.
+      const hp=c.createBiquadFilter();hp.type='highpass';hp.frequency.value=100;
+      this.lp=c.createBiquadFilter();this.lp.type='lowpass';this.lp.frequency.value=5200;
+      const verb=c.createConvolver();verb.buffer=makeImpulse(c);this.wet=c.createGain();this.wet.gain.value=0;
+      const limiter=c.createDynamicsCompressor();limiter.threshold.value=-24;limiter.ratio.value=12;limiter.knee.value=6;limiter.attack.value=.003;limiter.release.value=.15;
+      this.node.connect(hp).connect(this.lp).connect(verb).connect(limiter).connect(this.wet).connect(c.destination);
+      this.node.port.onmessage=({data})=>this.message(data);
+      this.node.onprocessorerror=()=>this.fail('Processeur audio interrompu. MIDI seul.');
+      track.onended=()=>this.fail('Entrée USB déconnectée. MIDI seul.');
+      track.onmute=()=>this.fail('Entrée USB interrompue. MIDI seul.');
+      c.onstatechange=()=>{if(this.active&&c.state!=='running')this.fail('Audio suspendu. MIDI seul.');};
+      this.active=true;this.timer=setInterval(()=>this.adapt(),200);
+      this.report('Audio USB ouvert · jouer quelques notes pour vérifier la source.');
+    }catch(e){if(g===this.generation)await this.close();throw e;}finally{this.opening=false;}
+  }
+  message(data){
+    if(data.stats){
+      const s=data.stats;this.last=s;this.lastStatsAt=performance.now();this.signal=Math.max(this.signal,s.rms);
+      if(s.rms>.003&&s.channels>=2&&s.diff>.015)this.distinct=true;
+      this.stats.push(s);if(this.stats.length>80)this.stats.shift();
+      if(this.enabled&&s.peak>.92){this.mute();this.verified=false;this.report('Retour coupé : niveau d’entrée excessif. Refaire le test.');}
+    }
+    if(data.l&&this.recording){
+      this.frames+=data.l.length;
+      if(this.frames>this.c.sampleRate*302){this.fail('Limite de capture atteinte. MIDI conservé.');return;}
+      this.chunks.push([data.l,data.r]);
+    }
+    if(data.done&&this.finish){const f=this.finish;this.finish=null;f();}
+  }
+  async scan(){
+    if(!this.active||this.recording||this.scanning)throw Error('Audio indisponible pour le test.');
+    if(this.signal<.001)throw Error('Jouer quelques notes : aucun signal du piano détecté.');
+    this.scanning=true;this.mute();this.verified=false;const c=this.c,g=this.generation;
+    try{
+      this.stats=[];await wait(300);const baseline=this.stats.reduce((m,s)=>Math.max(m,s.tone),0);
+      if(baseline>.0015)throw Error('Entrée trop bruyante. Ne pas jouer pendant le test.');
+      this.stats=[];const osc=c.createOscillator(),gain=c.createGain();osc.frequency.value=997;gain.gain.value=0;
+      osc.connect(gain).connect(c.destination);const t=c.currentTime;gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(.012,t+.04);gain.gain.setValueAtTime(.012,t+.34);gain.gain.linearRampToValueAtTime(0,t+.38);osc.start(t);osc.stop(t+.4);
+      await wait(1400);if(!this.active||g!==this.generation)throw Error('Test interrompu.');
+      const returned=this.stats.reduce((m,s)=>Math.max(m,s.tone),0);
+      if(this.stats.length<8||returned>Math.max(.0008,baseline*3))throw Error('Retour détecté ou test invalide. Loopback OFF obligatoire.');
+      this.verified=true;return {stereo:this.distinct?'stéréo distincte constatée':'mono ou stéréo non confirmée',rate:c.sampleRate,latency:c.baseLatency};
+    }finally{this.scanning=false;}
+  }
+  note(d){if(this.enabled&&(d[0]&240)===144&&d[2]>0)this.notes.push({t:performance.now(),v:d[2],n:d[1]});}
+  adapt(){
+    if(!this.enabled||!this.verified||!this.active)return;
+    if(performance.now()-(this.lastStatsAt||0)>500){this.mute();this.verified=false;this.report('Analyse audio interrompue. Retour coupé.');return;}
+    const t=performance.now();this.notes=this.notes.filter(n=>t-n.t<1800);
+    const density=this.notes.length,amount=this.amount,level=this.last?.rms||0;
+    const gain=Math.min(.18,amount*.18/(1+density*.075+level*3));
+    this.wet.gain.setTargetAtTime(gain,this.c.currentTime,.25);
+    this.lp.frequency.setTargetAtTime(5000-Math.min(2200,density*120),this.c.currentTime,.3);
+  }
+  enable(){if(!this.active||!this.verified||this.scanning)throw Error('Test anti-boucle requis.');this.enabled=true;this.adapt();}
+  mute(){this.enabled=false;if(this.wet){this.wet.gain.cancelScheduledValues(this.c.currentTime);this.wet.gain.setValueAtTime(0,this.c.currentTime);}}
+  startRecording(){if(!this.active||this.scanning||this.recording)return false;this.chunks=[];this.frames=0;this.recording=true;this.node.port.postMessage('start');return true;}
+  async stopRecording(){
+    if(!this.recording)return null;
+    const c=this.c;
+    try{
+      await new Promise((ok,no)=>{const timeout=setTimeout(()=>{this.finish=null;no(Error('Capture PCM incomplète.'));},1500);this.finish=()=>{clearTimeout(timeout);ok();};this.node.port.postMessage('stop');});
+      if(!this.frames||!this.active)throw Error('Capture PCM vide ou interrompue.');
+      const b=c.createBuffer(2,this.frames,c.sampleRate);let i=0;for(const [l,r] of this.chunks){b.getChannelData(0).set(l,i);b.getChannelData(1).set(r,i);i+=l.length;}
+      return b;
+    }finally{this.recording=false;this.chunks=[];this.frames=0;}
+  }
+  fail(msg){this.close();this.report(msg);}
+  async close(){
+    ++this.generation;this.mute();this.active=false;this.verified=false;this.recording=false;this.chunks=[];this.frames=0;clearInterval(this.timer);
+    this.node?.disconnect();this.src?.disconnect();this.stream?.getTracks().forEach(t=>{t.onended=t.onmute=null;t.stop();});
+    const c=this.c;this.c=null;this.wet=null;this.node=null;this.src=null;this.stream=null;if(c&&c.state!=='closed')await c.close().catch(()=>{});
+  }
+}

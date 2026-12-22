@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const script=html.match(/<script type="module">([\s\S]*?)<\/script>/)[1];
-new Function(script);
+new Function(script.replace('import {MasterLive} from "./master-live.js";', ''));
 assert.ok(!script.includes('createOscillator'),'No virtual piano');
 assert.ok(script.includes('capturePiano('),'Hardware preview');
 assert.ok(script.includes('mute.gain.value=0'),'No USB monitoring');
