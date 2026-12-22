@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import {readFileSync,statSync} from 'node:fs';
+const code=readFileSync(new URL('../demo-piano.js',import.meta.url),'utf8');
+const spatial='data:text/javascript;base64,'+Buffer.from(readFileSync(new URL('../spatial.js',import.meta.url),'utf8')).toString('base64');
+const {ANCHORS,sampleFor,planVoices}=await import('data:text/javascript;base64,'+Buffer.from(code.replace('./spatial.js',spatial)).toString('base64'));
+assert.equal(sampleFor(60),60);
+assert.equal(sampleFor(61),60);
+const notes=planVoices([{n:72,v:100,t:100,end:500,ch:0},{n:61,v:60,t:200,end:700,ch:1}]);
+assert.equal(notes[0].rate,1);assert.ok(notes[1].rate>1);assert.ok(notes[0].level>notes[1].level);assert.equal(notes[1].release,.7);
+assert.throws(()=>planVoices(Array(2501).fill({})),/dense/);
+let bytes=0;
+for(const n of ANCHORS){const file=new URL('../demo-samples/'+n+'.ogg',import.meta.url);const b=readFileSync(file);assert.equal(b.subarray(0,4).toString(),'OggS');bytes+=statSync(file).size;}
+assert.ok(bytes<200000);
+const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+assert.match(html,/if\(takeIsDemo\)\{[\s\S]*?renderDemo\(sounding\(events\),events\)[\s\S]*?return;[\s\S]*?capturePiano\(events\)/);
+assert.match(html,/takeIsDemo=false;take=\[\];duration=0/);
+const sw=readFileSync(new URL('../sw.js',import.meta.url),'utf8');
+assert.match(sw,/demo-samples/);
+assert.ok(!code.includes('requestMIDIAccess')&&!code.includes('getUserMedia'));
+console.log('Démo autonome : banque Ogg, zones, vélocité, isolation USB, cache PWA OK ('+bytes+' octets)');

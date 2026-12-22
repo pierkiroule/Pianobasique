@@ -1,7 +1,7 @@
 # PianoBasique •°
 Jouer. Enregistrer. Écouter. Masteriser.
 
-Application statique monopage, sans dépendance, sans compte. Chrome HTTPS recommandé. Le seul moteur sonore est le piano numérique connecté.
+Application statique monopage, sans dépendance, sans compte. Chrome HTTPS recommandé. Le moteur sonore réel est le piano numérique connecté. La démo autonome utilise une petite banque distincte.
 
 ## Flux
 1. Relier le piano USB MIDI, conserver Local Control actif. Enregistrer la prise (5 minutes maximum). Aucun audio USB pendant le jeu. Retour MIDI uniquement si FX live activé. Dernière prise et réglages sauvegardés dans IndexedDB.
@@ -14,7 +14,7 @@ Application statique monopage, sans dépendance, sans compte. Chrome HTTPS recom
 Activer FX live avant de jouer (ou pendant la prise). Local Control ON : la voix native reste audible, seules les couches delay, harmonisation et arpège reviennent au piano sur le canal 2. Source clavier canal 1, réception ALL ou 1+2. Sélectionner la même voix CFX ou Bösendorfer sur le piano et dans le rack. La dynamique et la réverbération CC91 modulent les couches FX, pas le clavier natif. Le mode Dual n’est pas pris en charge en live ; le canal 2 reçu est ignoré lorsque le rack live est actif. Le bouton Couper les FX libère le canal 2 et annule les échos. Le rendu coupe automatiquement le live. Les réglages du rack sont verrouillés pendant la prise ; la preview FX recalcule les couches à partir du MIDI original, avec un timing potentiellement légèrement différent. Le MIDI original reste intact pour le jeu monocanal.
 
 ## Routage et limites
-La capture est muette côté navigateur (gain zéro, aucune réinjection audio). Le loopback n'a pas à être modifié pour la phase MIDI. Le routage de lecture est géré par HTMLAudioElement avec sélection de sortie lorsque setSinkId est disponible. Android peut imposer sa route USB : sélectionner « Ce téléphone » dans les réglages média système si possible. Impossible de garantir cette route depuis une application Web seule. Aucun monitoring pendant la capture ; respecter les recommandations matérielles du constructeur. Les contrôleurs et timbres dépendent du piano. Le rendu USB est une capture stéréo, pas un rendu instantané. Le mode démo charge une séquence MIDI, dont le son nécessite également le piano.
+La capture est muette côté navigateur (gain zéro, aucune réinjection audio). Le loopback n'a pas à être modifié pour la phase MIDI. Le routage de lecture est géré par HTMLAudioElement avec sélection de sortie lorsque setSinkId est disponible. Android peut imposer sa route USB : sélectionner « Ce téléphone » dans les réglages média système si possible. Impossible de garantir cette route depuis une application Web seule. Aucun monitoring pendant la capture ; respecter les recommandations matérielles du constructeur. Les contrôleurs et timbres dépendent du piano. Le rendu USB est une capture stéréo, pas un rendu instantané. Le mode démo autonome charge une séquence MIDI et une banque échantillonnée dédiée, sans piano connecté.
 
 ## Tests et déploiement
 node tests/midi.test.mjs ; GitHub Pages via Actions. Test physique Yamaha et Android à effectuer.
@@ -48,3 +48,9 @@ Tests : `node tests/midi.test.mjs && node tests/live.test.mjs && node tests/spat
 - Le Studio préserve une ancre du signal natif et répartit six bandes fréquentielles sur un arc ou un cercle. Les enveloppes MIDI pondèrent les registres ; la réverbération binaurale ajoute de la profondeur et une queue de 2,3 secondes. Les positions HRTF sont génériques : la perception avant/arrière varie selon l'auditeur.
 - Ce procédé ne sépare pas exactement les 88 notes et ne reconstruit pas la stéréo native perdue. Il ne faut pas le confondre avec des captures matérielles indépendantes par registre, qui permettraient une localisation plus précise.
 - Tests logiciels du routage et des enveloppes disponibles ; écoute, compatibilité HRTF effective, coût CPU et latence USB à mesurer sur le téléphone. Aucun VSTi, aucune banque sonore instrumentale.
+
+
+## Démo autonome
+Le bouton Écouter la démo autonome génère la courte suite d'accords originale et lance une preview locale. Original / Preview FX appliquent les mêmes transformations MIDI qu'au piano réel. La preview FX simule MasterLive (réverbération adaptative wet-only, mode d'écoute choisi), tandis que le Studio reçoit le rendu sans réverbération ajoutée pour éviter le doublage. Révéler produit un WAV binaural 180°/360°.
+
+Huit échantillons Ogg originaux, issus d'une synthèse additive hors ligne (pas des enregistrements Yamaha), sont joués par buffers audio avec transposition, enveloppe, vélocité, pédale de sustain et CC11. Le moteur démo ne demande aucune permission MIDI/audio. Les échantillons sont décodés à la demande et mis en cache par la PWA pour l'écoute hors connexion après installation. Aucun service externe ni VSTi. Enregistrer sur le piano physique sélectionne à nouveau le moteur réel ; la démo est mémorisée comme telle pour éviter de rejouer accidentellement sur l'instrument.
