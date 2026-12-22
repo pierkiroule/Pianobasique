@@ -17,18 +17,31 @@ a.message({stats:{peak:.95,rms:.2,channels:2,diff:.2}});
 assert.equal(a.enabled,false,'Retour coupé à niveau dangereux');
 assert.equal(a.captureInvalid,true,'PCM potentiellement contaminé rejeté');
 assert.equal(a.verified,false);
+const fresh=new MasterLive(()=>{});
+fresh.active=true;fresh.verified=true;
+const tick=setInterval(()=>{fresh.lastStatsAt=performance.now();},50);
+try{await fresh.awaitFreshSignal();assert.ok(performance.now()-fresh.lastStatsAt<250);}
+finally{clearInterval(tick);}
+fresh.active=false;
+await assert.rejects(()=>fresh.awaitFreshSignal(),/interrompu/);
+
 
 const c={sampleRate:1000,createBuffer:(ch,n)=>{const chans=Array.from({length:ch},()=>new Float32Array(n));return {getChannelData:i=>chans[i]};}};
 const b=makeImpulse(c,2);
 assert.equal(b.getChannelData(0)[0],0,'Pré-délai de l’IR');
 assert.notDeepEqual(b.getChannelData(0),b.getChannelData(1),'IR stéréo décorrélée');
 assert.equal(b.getChannelData(0).length,2000);
+assert.ok(b.getChannelData(0).reduce((s,v)=>s+v*v,0)>.4&&b.getChannelData(0).reduce((s,v)=>s+v*v,0)<1.2,'IR énergie bornée');
 
 // Retour wet-only, micros virtuels, limiteur : jamais de réinjection directe.
 assert.match(code,/connect\(this\.air\)\.connect\(verb\)/);
 assert.match(code,/wetSpace\(c, verb, this\.mics\.input, this\.mode\)/);
-assert.match(code,/this\.mics\.output\.connect\(limiter\)/);
-assert.match(code,/limiter\.connect\(this\.wet\)\.connect\(c\.destination\)/);
+assert.match(code,/this\.mics\.output\.connect\(this\.wet\)\.connect\(limiter\)/);
+assert.match(code,/limiter\.connect\(ceiling\)\.connect\(this\.returnGate\)\.connect\(c\.destination\)/);
+assert.match(code,/this\.delayGate\.connect\(limiter\)/);
+assert.match(code,/this\.returnGate\.gain\.value=0/);
+assert.match(code,/verb\.normalize=false/);
+assert.ok(code.includes('async awaitFreshSignal()'));
 assert.ok(!code.includes('this.src.connect(c.destination'),'Aucun chemin direct vers la sortie');
 assert.ok(!code.includes('this.node.connect(c.destination'));
 assert.match(code,/irTimer/,'IR régénérée avec anti-rebond');
