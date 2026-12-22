@@ -4,22 +4,46 @@ const code=readFileSync(new URL('../master-live.js',import.meta.url),'utf8');
 const spatial='data:text/javascript;base64,'+Buffer.from(readFileSync(new URL('../spatial.js',import.meta.url),'utf8')).toString('base64');
 const matter='data:text/javascript;base64,'+Buffer.from(readFileSync(new URL('../matter.js',import.meta.url),'utf8')).toString('base64');
 const {MasterLive,makeImpulse}=await import('data:text/javascript;base64,'+Buffer.from(code.replace('./spatial.js',spatial).replace('./matter.js',matter)).toString('base64'));
+
 const a=new MasterLive(()=>{});
-assert.throws(()=>a.enable(),/Test/);
-assert.equal(a.startRecording(),false);
-const c={sampleRate:1000,createBuffer:(ch,n)=>{const a=Array.from({length:ch},()=>new Float32Array(n));return {getChannelData:i=>a[i]};}};
-const b=makeImpulse(c);assert.equal(b.getChannelData(0)[0],0);assert.notDeepEqual(b.getChannelData(0),b.getChannelData(1));
+assert.throws(()=>a.enable(),/Test/,'Activation verrouillée par le test anti-boucle');
+assert.equal(a.startRecording(),false,'Pas de capture sans audio');
+a.setParams({wet:.3,wetCut:5000,lowShelf:4,air:-2,seconds:2.6,intensity:1,width:1.3,spread:60,matter:{attack:.4}});
+assert.equal(a.params.wet,.3,'Paramètres acoustiques mémorisés');
+a.mute();
+assert.equal(a.enabled,false);
+
+const c={sampleRate:1000,createBuffer:(ch,n)=>{const chans=Array.from({length:ch},()=>new Float32Array(n));return {getChannelData:i=>chans[i]};}};
+const b=makeImpulse(c,2);
+assert.equal(b.getChannelData(0)[0],0,'Pré-délai de l’IR');
+assert.notDeepEqual(b.getChannelData(0),b.getChannelData(1),'IR stéréo décorrélée');
+assert.equal(b.getChannelData(0).length,2000);
+
+// Retour wet-only, micros virtuels, limiteur : jamais de réinjection directe.
+assert.match(code,/connect\(this\.air\)\.connect\(verb\)/);
+assert.match(code,/wetSpace\(c, verb, this\.mics\.input, this\.mode\)/);
+assert.match(code,/this\.mics\.output\.connect\(limiter\)/);
+assert.match(code,/limiter\.connect\(this\.wet\)\.connect\(c\.destination\)/);
+assert.ok(!code.includes('this.src.connect(c.destination'),'Aucun chemin direct vers la sortie');
+assert.ok(!code.includes('this.node.connect(c.destination'));
+assert.match(code,/irTimer/,'IR régénérée avec anti-rebond');
+assert.match(code,/latencyHint: 'interactive'/,'Latence interactive');
+
 let Processor;
 globalThis.sampleRate=48000;
+const messages=[];
 globalThis.AudioWorkletProcessor=class {constructor(){this.port={onmessage:null,postMessage:m=>messages.push(m)};}};
 globalThis.registerProcessor=(name,cls)=>{Processor=cls;};
-const messages=[];
 new Function(readFileSync(new URL('../live-pcm.js',import.meta.url),'utf8'))();
-const p=new Processor();p.port.onmessage({data:'start'});
+const p=new Processor();
+p.port.onmessage({data:'start'});
 const l=new Float32Array(128).fill(.1),r=new Float32Array(128).fill(.2),out=[new Float32Array(128),new Float32Array(128)];
-p.process([[l,r]],[out]);assert.deepEqual(out[0],l);assert.deepEqual(out[1],r);
-p.port.onmessage({data:'stop'});assert.equal(messages[0].l.length,128);assert.equal(messages[0].r[0],r[0]);assert.equal(messages[1].done,true);
-assert.match(code,/connect\(this\.lp\)\.connect\(verb\)/);
-assert.match(code,/wetSpace\(c,verb,limiter,this.mode\)/);
-assert.match(code,/limiter\.connect\(this\.wet\)\.connect\(c.destination\)/);
-console.log('MasterLive: activation verrouillée, IR stéréo, PCM et graphe wet-only OK');
+p.process([[l,r]],[out]);
+assert.deepEqual(out[0],l,'Passthrough intact');
+assert.deepEqual(out[1],r);
+p.port.onmessage({data:'stop'});
+assert.equal(messages[0].l.length,128);
+assert.equal(messages[0].r[0],r[0]);
+assert.equal(messages[1].done,true);
+assert.ok(messages[0].l!==l,'Tampon de capture copié, pas partagé');
+console.log('MasterLive : verrou anti-boucle, wet-only, micros virtuels, IR et capture PCM : OK');

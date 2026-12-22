@@ -2,99 +2,59 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const script=html.match(/<script type="module">([\s\S]*?)<\/script>/)[1];
-new Function(script.replace(/^import .*;$/gm, ""));
-assert.ok(!script.includes('createOscillator'),'No virtual piano');
-assert.ok(script.includes('capturePiano('),'Hardware preview');
-assert.ok(script.includes('mute.gain.value=0'),'No USB monitoring');
-const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
-assert.equal(new Set(ids).size,ids.length);
-for(const m of script.matchAll(/\$\('([^']+)'\)/g))assert.ok(ids.includes(m[1]),'Missing element '+m[1]);
-const logic=script.slice(script.indexOf('function voiceMessages('),script.indexOf('function startLive('))+script.slice(script.indexOf('function layerPlan('),script.indexOf('function playLayers('))+script.slice(script.indexOf('function arpChoices('),script.indexOf('function liveArp('))+script.slice(script.indexOf('const mode='),script.indexOf('function durationText'))+script.slice(script.indexOf('function notes('),script.indexOf('function normalize('))+script.slice(script.indexOf('function vlq('),script.indexOf("$('midiExport').onclick"));
-const api=new Function('const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));let duration=1000;'+logic+';return {notes,sounding,transform,on,vlq,midiFile,oscAdvance,oscPedal,oscValue,oscAutomation,texturePlan};')();
-const base=[{t:0,d:[144,60,90]},{t:100,d:[176,64,127]},{t:200,d:[128,60,0]},{t:500,d:[176,64,0]}];
-const s={echoCount:0,echoMs:300,echoDecay:50,arpMode:'off',bpm:90,division:4,octaves:1,swing:0,gate:75,arpMix:100,harmony:0,harmonyMix:35,reverb:0,velocity:100,human:0};
-assert.equal(api.notes(base,1000)[0].end,200);
-assert.equal(api.sounding(base)[0].end,500);
-const fx=api.transform(base,{...s,echoCount:2,reverb:64});
-assert.equal(fx.filter(api.on).length,3);
-assert.deepEqual(fx.filter(api.on)[1],{t:300,d:[145,60,45]});
-assert.ok(fx.some(e=>e.d[1]===91&&e.d[2]===64));
-assert.equal(base.length,4);
-const arp=api.transform([{t:0,d:[144,60,80]},{t:0,d:[144,64,80]},{t:1000,d:[128,60,0]},{t:1000,d:[128,64,0]}],{...s,arpMode:'up',bpm:120,division:2});
-assert.deepEqual(arp.filter(e=>api.on(e)&&e.d[0]===145).map(e=>e.d[1]),[60,64,60,64]);
-assert.equal(arp.filter(e=>api.on(e)&&e.d[0]===144).length,2);
-assert.ok(fx.some(e=>e.d[0]===193));
+new Function(script.replace(/^import .*;$/gm,''));
+
+assert.ok(!script.includes('createOscillator'),'Aucun piano virtuel dans la vue');
+assert.ok(script.includes('capturePiano('),'Rendu matériel conservé');
+assert.ok(script.includes('mute.gain.value=0'),'Aucun monitoring USB');
+assert.ok(script.includes('out.send(e.d'),'Les événements du pianiste sont rejoués tels quels');
+
+const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(x=>x[1]);
+assert.equal(new Set(ids).size,ids.length,'Identifiants uniques');
+for(const x of script.matchAll(/\$\('([^']+)'\)/g))assert.ok(ids.includes(x[1]),'Élément manquant '+x[1]);
+assert.equal((html.match(/<main[\s>]/g)||[]).length,1,'Une seule vue');
+
+// Une seule vue : plus de catalogue, de rack MIDI ni d'écrans secondaires.
+for(const dead of ['MORPHOSES','arpMode','echoCount','harmonyMix','voiceMessages','texturePlan','buildMorphUI','loopConfirm','audioScan']){
+  assert.ok(!script.includes(dead),'Code obsolète supprimé : '+dead);
+}
+assert.ok(script.includes('for(const m of MACROS)'),'Curseurs générés depuis les macros');
+assert.ok(script.includes("$('macroList').append(label)"));
+assert.ok(script.includes('acoustic.enable();fxOn=true;'),'Activation automatique après le test anti-larsen');
+assert.ok(script.includes('webcam')&&script.includes('micro'),'Jamais un microphone choisi automatiquement');
+
+const cap=script.slice(script.indexOf('async function capturePiano('),script.indexOf('async function finishLivePCM('));
+assert.ok(cap.length>500,'Capture USB présente');
+for(const forbidden of ['voiceMessages(','out.send([192','out.send([176+ch,0,','out.send([176+ch,32,']){
+  assert.ok(!cap.includes(forbidden),'Aucune sélection de voix pendant la capture : '+forbidden);
+}
+
+const logic=script.slice(script.indexOf('function pianoPerformance('),script.indexOf('function sounding('))
+ +script.slice(script.indexOf('function sounding('),script.indexOf('function normalize('))
+ +script.slice(script.indexOf('function vlq('),script.indexOf("$('midiExport').onclick"));
+const api=new Function('const mode=e=>e.d[0]&240,channel=e=>e.d[0]&15,on=e=>mode(e)===144&&e.d[2]>0,off=e=>mode(e)===128||(mode(e)===144&&e.d[2]===0);'+logic+';return {pianoPerformance,sounding,vlq,midiFile};')();
+
+assert.deepEqual(api.pianoPerformance([{t:0,d:[192,3]},{t:1,d:[176,0,108]},{t:2,d:[176,32,1]},{t:3,d:[144,60,90]}]),[{t:3,d:[144,60,90]}],'Program Change et Bank Select jamais rejoués');
+
+const pedalTake=[{t:0,d:[144,60,90]},{t:100,d:[176,64,127]},{t:200,d:[128,60,0]},{t:500,d:[176,64,0]}];
+assert.equal(api.sounding(pedalTake)[0].end,500,'Pédale sustain respectée');
+assert.equal(api.sounding([{t:0,d:[144,60,90]},{t:200,d:[128,60,0]}])[0].end,200);
+
 assert.deepEqual(api.vlq(128),[129,0]);
-const state={p:0,dir:1,held:false};
-api.oscPedal(state,true);api.oscAdvance(state,4000,8);assert.equal(state.p,.5);
-api.oscPedal(state,false);api.oscAdvance(state,2000,8);assert.equal(state.p,.5);
-api.oscPedal(state,true);api.oscAdvance(state,2000,8);assert.equal(state.p,.25);
-api.oscAdvance(state,4000,8);assert.equal(state.p,.25);assert.equal(state.dir,1);
-assert.equal(api.oscValue(.5,0),64);
-const automation=api.oscAutomation([{t:0,d:[176,66,127]},{t:4000,d:[176,66,0]},{t:6000,d:[176,66,127]},{t:8000,d:[176,66,0]}],{oscMode:1,oscTime:8,oscCurve:1},{p:0,dir:1,held:false},9000);
-assert.deepEqual(automation[0],{t:0,d:[177,11,0]});
-assert.equal(automation.at(-1).d[2],32);
-assert.ok(automation.every(e=>e.t<=4000||e.t>=6000));
-const midi=new Uint8Array(await api.midiFile(base).arrayBuffer());
+const midi=new Uint8Array(await api.midiFile(pedalTake).arrayBuffer());
 assert.equal(Buffer.from(midi.slice(0,4)).toString(),'MThd');
 assert.equal(Buffer.from(midi.slice(14,18)).toString(),'MTrk');
-assert.equal(new DataView(midi.buffer).getUint32(18),midi.length-22);
-console.log('Syntaxe, DOM, sustain, delay, arpège, CC91, MIDI SMF : OK');
+assert.equal(new DataView(midi.buffer).getUint32(18),midi.length-22,'Taille de piste cohérente');
+assert.ok(!midi.some((b,i)=>i>21&&(b&240)===192),'Aucun Program Change dans le MIDI exporté');
 
-const transportLogic=script.slice(script.indexOf('function stopAudio('),script.indexOf("$('cancelCapture').onclick"));
-const makePlayer=()=>({paused:false,currentTime:12,hasAttribute:()=>true,pause(){this.paused=true;}});
-const elements={player:makePlayer(),masterPlayer:makePlayer(),cancelCapture:{},stopMaster:{},previewStatus:{},masterStatus:{}};
-let cancelled=0;
-const transportApi=new Function('$','captureCancel', 'let operation=null;'+transportLogic+';return {stopTransport,syncTransport,setOperation:x=>operation=x};')(id=>elements[id],()=>cancelled++);
-transportApi.syncTransport();
-assert.equal(elements.cancelCapture.disabled,false);
-transportApi.stopTransport('preview');
-assert.equal(elements.player.paused,true);
-assert.equal(elements.player.currentTime,0);
-assert.equal(elements.cancelCapture.disabled,true);
-const op={kind:'preview',cancelled:false};
-transportApi.setOperation(op);transportApi.syncTransport();
-assert.equal(elements.cancelCapture.disabled,false);
-transportApi.stopTransport('preview');
-assert.equal(op.cancelled,true);
-assert.equal(cancelled,1);
-const masterOp={kind:'master',cancelled:false};
-transportApi.setOperation(masterOp);transportApi.stopTransport('master');
-assert.equal(masterOp.cancelled,true);
-assert.equal(elements.masterPlayer.currentTime,0);
-assert.equal(cancelled,1);
-assert.ok(script.includes('performance.now()+100'),'Short MIDI scheduling horizon');
-assert.ok(script.includes('clearInterval(queueTimer)'),'MIDI scheduler cleanup');
-console.log('Transport : Stop preview, annulation du rendu, Stop master, nettoyage de file MIDI : OK');
-
-const textureSettings={...s,textureDensity:100,traitMask:32};
-const rain=Array.from({length:64},(_,i)=>api.texturePlan(60,80,textureSettings,i)).flat();
-assert.ok(rain.length>10,'Rain texture generates notes');
-assert.ok(rain.every(n=>n.n===84||n.n===72),'Rain follows played pitch classes');
-assert.deepEqual(api.texturePlan(60,80,textureSettings,5),api.texturePlan(60,80,textureSettings,5),'Deterministic texture');
-assert.deepEqual(api.texturePlan(60,80,{...textureSettings,traitMask:0},5),[]);
-for(const bit of [16,32,64,128,256]){
- const grains=Array.from({length:64},(_,i)=>api.texturePlan(60,80,{...textureSettings,traitMask:bit},i)).flat();
- assert.ok(grains.length>0,'Texture bit '+bit);
- assert.ok(grains.every(n=>n.n>=24&&n.n<=100&&n.v>=7&&n.v<=55&&n.delay>=0&&n.gate>0),'Bounded texture notes');
+const mac=await import('data:text/javascript;base64,'+Buffer.from(readFileSync(new URL('../macros.js',import.meta.url),'utf8')).toString('base64'));
+const {acousticParams,midiCc}=mac;
+const p=acousticParams({felt:40,warmth:60,mechanics:30,resonance:50,space:50,intensity:100});
+const msgs=midiCc(p);
+assert.ok(msgs.length>0);
+for(const msg of msgs){
+  assert.ok(msg[0]>=176&&msg[0]<192,'Le direct MIDI ne sort que des contrôleurs');
+  assert.ok(msg[1]>=0&&msg[1]<=127&&msg[2]>=0&&msg[2]<=127);
 }
-const phrase=Array.from({length:12},(_,i)=>[{t:i*100,d:[144,60+i%3,80]},{t:i*100+80,d:[128,60+i%3,0]}]).flat();
-const withTexture=api.transform(phrase,{...textureSettings,oscMode:1,oscTime:8,oscCurve:0});
-assert.equal(withTexture.filter(e=>api.on(e)&&e.d[0]===144).length,12,'Original channel preserved');
-assert.ok(withTexture.some(e=>api.on(e)&&e.d[0]===145),'Texture rendered on FX channel');
-assert.ok(withTexture.some(e=>e.t===0&&e.d[0]===177&&e.d[1]===11&&e.d[2]===127),'No-pedal take gets audible preset');
-assert.ok(script.includes('function buildMorphUI('));
-console.log('Morphoses : patines deterministes, limites de notes, original intact et rendu audible : OK');
-
-assert.match(script,/oscState=\{p:1,dir:-1,held:false\}/);
-assert.match(script,/newPreset\?\{p:1,dir:-1,held:false\}/);
-assert.match(script,/changeMorph\(2,MORPHOSES\[2\]\.mask,true,false\)/);
-assert.match(html,/id="audioAmount" min="0" max="100" value="100"/);
-assert.match(script,/previewMode\(cfg\(\)\.morphId!==0\)/);
-console.log('Morphose au maximum, Cinématique initial, démo FX immédiate : OK');
-
-const replayLogic=script.slice(script.indexOf('function pianoPerformance('),script.indexOf('const materialRenderer'));
-const replay=new Function('const mode=e=>e.d[0]&240,on=e=>mode(e)===144&&e.d[2]>0,off=e=>mode(e)===128||mode(e)===144&&e.d[2]===0;'+replayLogic+';return pianoPerformance')();
-assert.deepEqual(replay([{t:0,d:[192,3]},{t:1,d:[176,0,108]},{t:2,d:[144,60,90]}]),[{t:2,d:[144,60,90]}]);
-assert.ok(!script.slice(script.indexOf('async function capturePiano('),script.indexOf("const MORPHOSES=")).includes('voiceMessages(0'));
-assert.ok(script.includes("acoustic.enable();startOsc();"));
+assert.ok(!msgs.some(msg=>msg[1]===0||msg[1]===32),'Aucun Bank Select');
+console.log('Vue unique, DOM, prise MIDI, pédale, SMF et voix physique intacte : OK');
