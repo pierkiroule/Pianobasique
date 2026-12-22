@@ -37,6 +37,14 @@ Choisir une bulle : Piano nu, Feutré, Cinématique, Drone, Pluie, Océan, Vinyl
 - L'analyse MIDI et le niveau audio modulent le gain et la couleur des résonances. Stéréo détectée par différence de canaux quand le piano sonne ; un résultat négatif n'établit pas à lui seul une transmission mono. La latence aller-retour n'est pas encore mesurée.
 - Avec l'audio ouvert, Enregistrer stocke MIDI et PCM Float32 dans la mémoire vive (jusqu'à 5 min, limite de l'ancien moteur MIDI). Le WAV est exporté en 24 bits à la fréquence du contexte, sans prétendre certifier la résolution de la source. Une fois la prise terminée, couper l'audio avant d'écouter la preview ; le mastering existant reste utilisable. La piste PCM exclut le retour Wet Only si Loopback OFF est réel. La capture PCM live n'est pas encore persistée dans IndexedDB : exporter avant de quitter. Une interruption conserve le MIDI, mais peut perdre la capture PCM.
 - Les changements de périphérique et la mise en arrière-plan coupent l'audio. En cas d'échec du test, utiliser le MIDI seul ou une capture sans retour.
-- La réverbération live n'est pas encore reconstruite dans le master hors ligne et le binaural 180°/360° est prévu dans un second lot. Validation sur CLP-825/Chrome Android nécessaire.
+- La réverbération live n'est pas reproduite à l'identique dans le master hors ligne. Le Studio dispose désormais d'un rendu binaural indépendant 180°/360°. Validation sur CLP-825/Chrome Android nécessaire.
 
-Tests : `node tests/midi.test.mjs && node tests/live.test.mjs`.
+Tests : `node tests/midi.test.mjs && node tests/live.test.mjs && node tests/spatial.test.mjs`.
+
+
+## Orizons binauraux
+- Avant AutoScan, sélectionner Enceintes (stéréo), Horizon 180° ou Sphère 360° (casque branché sur le piano). L'audio direct du Yamaha reste intact ; seules les réflexions synthétisées à partir de sa capture physique traversent les HRTF. Il faut couper l'audio avant de changer de mode et refaire le test anti-boucle.
+- Enregistrer MIDI + PCM (ou générer la preview physique), puis choisir l'Orizon dans Mastering et appuyer sur **Révéler •°**. Le retour audio live est coupé avant le calcul hors ligne. Écouter au casque, éventuellement après déconnexion USB. Export WAV 24 bits stéréo.
+- Le Studio préserve une ancre du signal natif et répartit six bandes fréquentielles sur un arc ou un cercle. Les enveloppes MIDI pondèrent les registres ; la réverbération binaurale ajoute de la profondeur et une queue de 2,3 secondes. Les positions HRTF sont génériques : la perception avant/arrière varie selon l'auditeur.
+- Ce procédé ne sépare pas exactement les 88 notes et ne reconstruit pas la stéréo native perdue. Il ne faut pas le confondre avec des captures matérielles indépendantes par registre, qui permettraient une localisation plus précise.
+- Tests logiciels du routage et des enveloppes disponibles ; écoute, compatibilité HRTF effective, coût CPU et latence USB à mesurer sur le téléphone. Aucun VSTi, aucune banque sonore instrumentale.

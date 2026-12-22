@@ -1,3 +1,4 @@
+import {wetSpace} from "./spatial.js";
 // PianoBasique: no samples or synthetic instrument. Wet-only acoustics.
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 export function makeImpulse(c,seconds=2.2){
@@ -12,7 +13,7 @@ export function makeImpulse(c,seconds=2.2){
   }return b;
 }
 export class MasterLive{
-  constructor(report){this.report=report;this.active=false;this.verified=false;this.enabled=false;this.amount=.55;this.notes=[];this.generation=0;this.recording=false;}
+  constructor(report){this.report=report;this.active=false;this.verified=false;this.enabled=false;this.amount=.55;this.mode='natural';this.notes=[];this.generation=0;this.recording=false;}
   async open(id,sink){
     if(!id)throw Error('Choisir explicitement l’entrée USB du piano.');
     if(this.active||this.opening)throw Error('Audio déjà ouvert.');
@@ -33,7 +34,9 @@ export class MasterLive{
       this.lp=c.createBiquadFilter();this.lp.type='lowpass';this.lp.frequency.value=5200;
       const verb=c.createConvolver();verb.buffer=makeImpulse(c);this.wet=c.createGain();this.wet.gain.value=0;
       const limiter=c.createDynamicsCompressor();limiter.threshold.value=-24;limiter.ratio.value=12;limiter.knee.value=6;limiter.attack.value=.003;limiter.release.value=.15;
-      this.node.connect(hp).connect(this.lp).connect(verb).connect(limiter).connect(this.wet).connect(c.destination);
+      this.node.connect(hp).connect(this.lp).connect(verb);
+      this.verb=verb;this.limiter=limiter;wetSpace(c,verb,limiter,this.mode);
+      limiter.connect(this.wet).connect(c.destination);
       this.node.port.onmessage=({data})=>this.message(data);
       this.node.onprocessorerror=()=>this.fail('Processeur audio interrompu. MIDI seul.');
       track.onended=()=>this.fail('Entrée USB déconnectée. MIDI seul.');
@@ -82,6 +85,7 @@ export class MasterLive{
     this.wet.gain.setTargetAtTime(gain,this.c.currentTime,.25);
     this.lp.frequency.setTargetAtTime(5000-Math.min(2200,density*120),this.c.currentTime,.3);
   }
+  setMode(mode){if(this.active||this.opening)throw Error('Couper l’audio avant de changer de mode.');if(!['natural','180','360'].includes(mode))throw Error('Mode invalide.');this.mode=mode;}
   enable(){if(!this.active||!this.verified||this.scanning)throw Error('Test anti-boucle requis.');this.enabled=true;this.adapt();}
   mute(){this.enabled=false;if(this.wet){this.wet.gain.cancelScheduledValues(this.c.currentTime);this.wet.gain.setValueAtTime(0,this.c.currentTime);}}
   startRecording(){if(!this.active||this.scanning||this.recording)return false;this.chunks=[];this.frames=0;this.recording=true;this.node.port.postMessage('start');return true;}
@@ -99,6 +103,6 @@ export class MasterLive{
   async close(){
     ++this.generation;this.mute();this.active=false;this.verified=false;this.recording=false;this.chunks=[];this.frames=0;clearInterval(this.timer);
     this.node?.disconnect();this.src?.disconnect();this.stream?.getTracks().forEach(t=>{t.onended=t.onmute=null;t.stop();});
-    const c=this.c;this.c=null;this.wet=null;this.node=null;this.src=null;this.stream=null;if(c&&c.state!=='closed')await c.close().catch(()=>{});
+    const c=this.c;this.c=null;this.wet=null;this.verb=null;this.limiter=null;this.node=null;this.src=null;this.stream=null;if(c&&c.state!=='closed')await c.close().catch(()=>{});
   }
 }

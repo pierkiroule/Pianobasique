@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const code=readFileSync(new URL('../spatial.js',import.meta.url),'utf8');
+const {register,position,guide,AZIMUTHS,wetSpace}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+assert.equal(register(21),0);assert.equal(register(108),5);
+assert.ok(position(0).z<0);assert.ok(position(150).z>0);
+assert.deepEqual(AZIMUTHS['360'],[-150,-90,-30,30,90,150]);
+const g=guide([{t:0,d:[144,21,127]},{t:1000,d:[144,108,127]},{t:10,d:[128,21,0]}],2);
+assert.ok(g[0][0]>g[5][0]);assert.ok(g[5][4]>g[1][4]);
+const links=[];const n=()=>({connect(to,i){links.push([this,to,i]);return to;},gain:{value:0},positionX:{},positionY:{},positionZ:{}});
+const ctx={createChannelSplitter:n,createPanner:n,createGain:n},verb=n(),target=n();
+wetSpace(ctx,verb,target,'360');assert.equal(links.filter(l=>l[0]===verb).length,1);assert.equal(links.filter(l=>l[1]===target).length,2);
+assert.ok(!links.some(l=>l[0]===verb&&l[1]===target));
+assert.throws(()=>wetSpace(ctx,verb,target,'invalid'),/invalide/);
+console.log('Orizon : registres, HRTF 180/360, enveloppes MIDI, graphes wet-only OK');

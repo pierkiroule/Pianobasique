@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const code=readFileSync(new URL('../master-live.js',import.meta.url),'utf8');
-const {MasterLive,makeImpulse}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+const spatial='data:text/javascript;base64,'+Buffer.from(readFileSync(new URL('../spatial.js',import.meta.url),'utf8')).toString('base64');
+const {MasterLive,makeImpulse}=await import('data:text/javascript;base64,'+Buffer.from(code.replace('./spatial.js',spatial)).toString('base64'));
 const a=new MasterLive(()=>{});
 assert.throws(()=>a.enable(),/Test/);
 assert.equal(a.startRecording(),false);
@@ -17,5 +18,7 @@ const p=new Processor();p.port.onmessage({data:'start'});
 const l=new Float32Array(128).fill(.1),r=new Float32Array(128).fill(.2),out=[new Float32Array(128),new Float32Array(128)];
 p.process([[l,r]],[out]);assert.deepEqual(out[0],l);assert.deepEqual(out[1],r);
 p.port.onmessage({data:'stop'});assert.equal(messages[0].l.length,128);assert.equal(messages[0].r[0],r[0]);assert.equal(messages[1].done,true);
-assert.match(code,/connect\(verb\)\.connect\(limiter\)\.connect\(this\.wet\)/);
+assert.match(code,/connect\(this\.lp\)\.connect\(verb\)/);
+assert.match(code,/wetSpace\(c,verb,limiter,this.mode\)/);
+assert.match(code,/limiter\.connect\(this\.wet\)\.connect\(c.destination\)/);
 console.log('MasterLive: activation verrouillée, IR stéréo, PCM et graphe wet-only OK');
