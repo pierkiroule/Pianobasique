@@ -1,5 +1,5 @@
 import {PianoMatter} from './matter.js';
-import {wetSpace, virtualMics} from './spatial.js';
+import {wetSpace, virtualMics, adaptiveWet, ambienceGain} from './spatial.js';
 // Native instrument, wet-only USB return, separately gated MIDI-triggered mechanics.
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const DEFAULTS = {wet: .2, wetCut: 6000, lowShelf: 0, air: 0, seconds: 2, intensity: 1, width: 1, spread: 50, matter: {}};
@@ -66,6 +66,7 @@ export class MasterLive {
     this.verified = false;
     this.enabled = false;
     this.stats = [];
+    this.feedbackFrames = 0; this.lastNoteAt = 0; this.last = null;
     this.signal = 0;
     this.distinct = false;
     const g = ++this.generation, p = this.params || DEFAULTS;
@@ -103,6 +104,9 @@ export class MasterLive {
       this.mics.output.connect(limiter);
       limiter.connect(this.wet).connect(c.destination);
       this.matterGain = c.createGain(); this.matterGain.gain.value = 0; this.matterGain.connect(c.destination);
+      this.ambientGain = c.createGain(); this.ambientGain.gain.value=0;
+      const ambientHP=c.createBiquadFilter(); ambientHP.type='highpass'; ambientHP.frequency.value=85;
+      this.ambientGain.connect(ambientHP).connect(c.destination);
       this.matter = new PianoMatter(c, this.matterGain, p);
       void this.matter.prepare().catch(() => {});
       this.node.port.onmessage = ({data}) => this.message(data);
@@ -130,7 +134,11 @@ export class MasterLive {
       if (s.rms > .003 && s.channels >= 2 && s.diff > .015) this.distinct = true;
       this.stats.push(s);
       if (this.stats.length > 80) this.stats.shift();
-      if (this.enabled && s.peak > .92) {
+      // Sustained loud input after the player's notes cease is a conservative fault.
+      const idle=performance.now()-(this.lastNoteAt||0)>2400;
+      this.feedbackFrames=this.enabled&&idle&&s.rms>.12?this.feedbackFrames+1:0;
+      if (this.enabled && (s.peak > .92 || this.feedbackFrames>=8)) {
+        if(this.recording)this.captureInvalid=true;
         this.mute();
         this.verified = false;
         this.report('Retour coupé : niveau d’entrée excessif. Refaire le test.');
@@ -155,7 +163,8 @@ export class MasterLive {
       this.stats = [];
       await wait(300);
       const baseline = this.stats.reduce((m, s) => Math.max(m, s.tone), 0);
-      if (baseline > .0015) throw Error('Entrée trop bruyante. Ne pas jouer pendant le test.');
+      const baselineRms=this.stats.reduce((m,s)=>Math.max(m,s.rms),0);
+      if (baseline > .0015 || baselineRms > .003) throw Error('Entrée trop bruyante. Ne pas jouer pendant le test.');
       this.stats = [];
       const osc = c.createOscillator(), gain = c.createGain();
       osc.frequency.value = 997;
@@ -171,7 +180,7 @@ export class MasterLive {
       await wait(1400);
       if (!this.active || g !== this.generation) throw Error('Test interrompu.');
       const returned = this.stats.reduce((m, s) => Math.max(m, s.tone), 0);
-      if (this.stats.length < 8 || returned > Math.max(.0008, baseline * 3)) throw Error('Retour détecté ou test invalide. Loopback OFF obligatoire.');
+      if (this.stats.length < 8 || returned > Math.max(.0008, baseline * 3) || this.stats.some(s=>s.rms>Math.max(.004,baselineRms*3))) throw Error('Retour détecté ou test invalide. Loopback OFF obligatoire.');
       this.verified = true;
       return {stereo: this.distinct ? 'stéréo distincte constatée' : 'mono ou stéréo non confirmée', rate: c.sampleRate, latency: c.baseLatency};
     } finally {
@@ -181,7 +190,7 @@ export class MasterLive {
 
   note(d) {
     if (!this.enabled || !this.verified || !this.active) return;
-    if ((d[0] & 240) === 144 && d[2] > 0 && (d[0] & 15) === 0) this.notes.push({t: performance.now(), v: d[2], n: d[1]});
+    if ((d[0] & 240) === 144 && d[2] > 0) {this.lastNoteAt=performance.now();this.notes.push({t:this.lastNoteAt,v:d[2],n:d[1]});}
     this.matter?.trigger(d, this.c.currentTime + .004, this.params || DEFAULTS);
   }
 
@@ -196,7 +205,8 @@ export class MasterLive {
     const p = this.params || DEFAULTS, t = performance.now();
     this.notes = this.notes.filter(n => t - n.t < 1800);
     const density = this.notes.length, level = this.last?.rms || 0;
-    const gain = p.wet / (1 + density * .045 + level * 3);
+    const gain = adaptiveWet(p.wet,density,level,true);
+    this.ambientGain?.gain.setTargetAtTime(ambienceGain(this.ambienceLevel*p.intensity,density,level),this.c.currentTime,.25);
     if (this.matterGain) this.matterGain.gain.setTargetAtTime(p.intensity > 0 ? 1 : 0, this.c.currentTime, .03);
     this.wet.gain.setTargetAtTime(gain, this.c.currentTime, .25);
     this.lp.frequency.setTargetAtTime(p.wetCut - Math.min(p.wetCut * .35, density * 120), this.c.currentTime, .3);
@@ -204,19 +214,38 @@ export class MasterLive {
 
   setMode(mode) {
     if (this.active || this.opening) throw Error('Couper l’audio avant de changer de mode.');
-    if (!['natural', '180', '360'].includes(mode)) throw Error('Mode invalide.');
+    if (mode!=='natural') throw Error('Mode invalide.');
     this.mode = mode;
   }
 
   enable() {
     if (!this.active || !this.verified || this.scanning) throw Error('Test anti-boucle requis.');
     this.enabled = true;
+    this.startAmbience();
     this.adapt();
+  }
+
+  setAmbience(buffer,level) {
+    if(buffer!==this.ambience){this.stopAmbience();this.ambience=buffer; if(this.enabled)this.startAmbience();}
+    this.ambienceLevel=level;
+    this.adapt();
+  }
+
+  startAmbience(){
+    if(!this.enabled||!this.verified||!this.ambience||!this.ambientGain||this.ambientSource)return;
+    const src=this.c.createBufferSource();src.buffer=this.ambience;src.loop=true;
+    src.connect(this.ambientGain);src.start();this.ambientSource=src;
+  }
+
+  stopAmbience(){
+    if(this.ambientSource){try{this.ambientSource.stop();}catch{}this.ambientSource.disconnect();this.ambientSource=null;}
   }
 
   mute() {
     this.enabled = false;
     this.matter?.stop();
+    this.stopAmbience();
+    if(this.ambientGain){this.ambientGain.gain.cancelScheduledValues(this.c.currentTime);this.ambientGain.gain.value=0;}
     if (this.matterGain) {
       this.matterGain.gain.cancelScheduledValues(this.c.currentTime);
       this.matterGain.gain.setTargetAtTime(0, this.c.currentTime, .005);
@@ -232,6 +261,7 @@ export class MasterLive {
     this.chunks = [];
     this.frames = 0;
     this.recording = true;
+    this.captureInvalid=false;
     this.node.port.postMessage('start');
     return true;
   }
@@ -245,6 +275,7 @@ export class MasterLive {
         this.finish = () => { clearTimeout(timeout); ok(); };
         this.node.port.postMessage('stop');
       });
+      if(this.captureInvalid)throw Error('Capture USB suspecte : MIDI conservé pour une relecture sans retour.');
       if (!this.frames || !this.active) throw Error('Capture PCM vide ou interrompue.');
       const b = c.createBuffer(2, this.frames, c.sampleRate);
       let i = 0;
@@ -283,6 +314,7 @@ export class MasterLive {
     const c = this.c;
     this.matter = null;
     this.matterGain = null;
+    this.ambientGain=null;
     this.mics = null;
     this.c = null;
     this.wet = null;
