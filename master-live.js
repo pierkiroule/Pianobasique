@@ -82,7 +82,7 @@ export class MasterLive {
     this.enabled = false;
     this.stats = [];
     this.ambientPaused=false;this.notes=[];
-    this.feedbackFrames = 0; this.lastNoteAt = 0; this.last = null;
+    this.feedbackFrames = 0; this.lastNoteAt = 0; this.last = null;this.lastStatsAt=0;
     this.signal = 0;
     this.distinct = false;
     const g = ++this.generation, p = this.params || DEFAULTS;
@@ -143,8 +143,14 @@ export class MasterLive {
       this.node.port.onmessage = ({data}) => this.message(data);
       this.node.onprocessorerror = () => this.fail('Processeur audio interrompu. MIDI seul.');
       track.onended = () => this.fail('Entrée USB déconnectée. MIDI seul.');
-      track.onmute = () => {if(this.recording)this.captureInvalid=true;this.mute();this.verified=false;this.report('Entrée USB interrompue. FX coupés, ambiance indépendante.');};
-      c.onstatechange = () => { if (this.active && c.state !== 'running') this.fail('Audio suspendu. MIDI seul.'); };
+      track.onmute = () => {if(this.recording)this.captureInvalid=true;this.mute();this.verified=false;this.report('Entrée USB en pause. FX sécurisés ; MIDI conservé.');};
+      track.onunmute=()=>{if(this.active)this.report('Entrée USB revenue. Réactive les FX après le test.');};
+      c.onstatechange = () => {
+        if(!this.active)return;
+        if(c.state==='closed'){this.fail('Audio USB fermé. Reconnecte audio USB.');return;}
+        if(c.state!=='running'){if(this.recording)this.captureInvalid=true;this.mute();this.verified=false;this.report('Audio USB suspendu. Touche Rétablir audio USB.');}
+        else this.report('Audio USB disponible · vérification FX nécessaire.');
+      };
       this.active = true;
       this.timer = setInterval(() => this.adapt(), 200);
       this.report('Audio USB ouvert · jouer quelques notes pour vérifier la source.');
@@ -317,7 +323,7 @@ export class MasterLive {
   }
 
   startRecording() {
-    if (!this.active || this.scanning || this.recording) return false;
+    if (!this.active || this.c?.state!=='running' || this.stream?.getAudioTracks()[0]?.muted || this.scanning || this.recording) return false;
     this.chunks = [];
     this.frames = 0;
     this.recording = true;
@@ -371,7 +377,7 @@ export class MasterLive {
     this.irTimer = null;
     this.node?.disconnect();
     this.src?.disconnect();
-    this.stream?.getTracks().forEach(t => { t.onended = t.onmute = null; t.stop(); });
+    this.stream?.getTracks().forEach(t => { t.onended = t.onmute = t.onunmute = null; t.stop(); });
     const c = this.c;
     this.matter = null;
     this.matterGain = null;
@@ -415,7 +421,9 @@ export class TextureLive {
       this.matter=new PianoMatter(c,this.bus,this.params);
       void this.matter.prepare().catch(()=>{});
       this.active=true;this.notes=[];this.held.clear();this.sustain.clear();
-      c.onstatechange=()=>{if(this.active&&c.state!=='running'){void this.close();this.report('Sortie audio interrompue.');}};
+      c.onstatechange=()=>{if(!this.active)return;if(c.state==='closed'){void this.close();this.report('Sortie audio fermée. Touche Écouter.');}
+        else if(c.state!=='running')this.report('Sortie audio suspendue. Touche Écouter pour reprendre.');
+        else this.report('Sortie audio disponible.');};
       this.timer=setInterval(()=>this.adapt(),150);this.startLoop();this.adapt();
     }catch(e){if(g===this.generation)await this.close();throw e;}
     finally{this.opening=false;}
