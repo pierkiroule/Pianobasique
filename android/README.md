@@ -12,13 +12,64 @@ redessiné, aucun réglage n'est dupliqué.
 | Pont vue ↔ natif | `native-bridge.js` (inactif sur le Web) |
 | Capture USB | `audio/Engine.kt` — `AudioRecord`, 48 kHz flottant stéréo, `UNPROCESSED` |
 | Lecture | `audio/Engine.kt` — `AudioTrack` `MODE_STREAM` + `PERFORMANCE_MODE_LOW_LATENCY` |
-| Acoustique | `audio/Dsp.kt` — réverbération FDN, filtres, limiteur, anti-larsen |
+| Acoustique | `audio/LiveChain.kt` — chaîne V22 : filtres, convolution, micros virtuels, délai, limiteur |
+| Réverbération | `audio/ImpulseResponse.kt` + `audio/PartitionedConvolver.kt` — la réponse de la V22, convoluée sans latence ajoutée |
 | Macros | `audio/Macros.kt` — mêmes champs que `acousticParams()` |
-| Mécaniques | `audio/Mechanics.kt` — les Ogg de la PWA, décodés une fois |
+| Mécaniques | `audio/Matter.kt` + `audio/SampleBank.kt` — les Ogg de la PWA, décodés une fois |
 | MIDI | `midi/MidiHub.kt` — API MIDI Android |
 
 La WebView ne traite aucun échantillon audio. Elle affiche, et elle décide de la voix Yamaha :
 le moteur ne touche jamais la sélection de voix.
+
+## Acoustique : la chaîne V22, portée telle quelle
+
+La version native ne réinvente pas le son. Elle rejoue l'ordre exact de `master-live.js` :
+
+```
+entrée USB ─┬─ hp 100 ─ lp wetCut ─ lowshelf 180 ─ highshelf 6500 ─ convolution V22
+            │      └ virtualMics 2×2 ─ gain wet ─ compresseur ─ plafond tanh ─ portail anti-larsen ─┐
+            ├─ hp 180 ─ lp 4200 ─ délai fini (3 répétitions) ─────────────────────────────────────────┤
+            ├─ mécaniques échantillonnées (rel28/52/76, pédale) ──────────────────────────────────────┤
+            └─ ambiance générée (hors portail, hors délai) ──────────────────────────────────────────┴─ sortie
+```
+
+Points qui font la différence avec l'ancien moteur Kotlin — et avec un simple « wrapper WebView » :
+
+- **Convolution stéréo au lieu d'une FDN.** `ImpulseResponse.kt` reproduit `makeImpulse()` : même
+  générateur pseudo-aléatoire, même décroissance `exp(-6,9·t/T)`, mêmes réflexions à
+  35/57/89/127 ms, même normalisation d'énergie. L'IR est calculée une fois par réglage
+  (`seconds`), hors du thread audio.
+- **Convolution FFT partitionnée sans latence.** `PartitionedConvolver.kt` garde une tête FIR
+  directe de 64 échantillons, puis des partitions de 512 à 4096 échantillons : la sortie est
+  échantillon-exacte face à une convolution directe, sans le moindre bloc de retard, et coûte
+  ~22× moins que le temps réel sur JVM (mesuré par `ConvolverTest`).
+- **Micros virtuels.** La matrice 2×2 (`direct = (1+w)/2`, `cross = (1−w)/2`, largeur bornée
+  1…1,25) remplace l'élargisseur à retard de phase : l'image stéréo vient de la réverbération,
+  pas d'un déphasage qui colorait le médium.
+- **Gain staging adaptatif.** `Dynamics.fxLevels` et `Dynamics.ambienceGain` sont la copie des
+  fonctions de `spatial.js` : wet ∝ 1/(1 + densité·0,032 + niveau·2), plafond 0,85, delay 0,8,
+  ambiance atténuée à mesure que le jeu se densifie.
+- **Compresseur + plafond doux.** `V22Limiter` applique le seuil −9 dB, ratio 8, genou 6 dB,
+  attaque 3 ms, release 150 ms, puis la courbe `.78 + .14·tanh((x−.78)/.14)` de la PWA.
+- **Mécaniques fidèles.** `Matter.kt` reprend `matterGains()` : rel28/rel52/rel76 selon la
+  hauteur, release et pédale, mémoire de vélocité par touche, plafond 3 voix par famille,
+  panoramique ±0,3.
+- **Ambiance hors portail.** Comme dans la PWA, le lit sonore continue même quand le retour est
+  coupé : il n'entre ni dans le délai ni dans l'anti-larsen.
+
+### Écarts assumés
+
+| Élément | V22 (WebAudio) | Android natif |
+|---|---|---|
+| Réverbération | ConvolverNode (FFT interne du navigateur) | Convolution partitionnée maison, échantillon-exacte |
+| Compresseur | `DynamicsCompressorNode` (courbe interne) | Même seuil/ratio/genou/constantes, courbe soft-knee explicite |
+| Bruit d'ambiance | généré à 24 kHz puis rééchantillonné | généré à la fréquence de sortie, mêmes filtres et même RMS cible |
+| Délai | `DelayNode` à temps fractionnaire | ligne de retard à interpolation linéaire |
+
+Aucun de ces écarts ne change le niveau, la réponse en fréquence ni le comportement du portail
+au-delà de −40 dB. Les tests comparatifs (`V22ReferenceTest`) mesurent l'IR, la corrélation
+stéréo, les niveaux wet/delay, la matrice des micros et la courbe du limiteur contre des valeurs
+extraites des sources Web par `tests/v22-reference.mjs`.
 
 ## Compiler
 

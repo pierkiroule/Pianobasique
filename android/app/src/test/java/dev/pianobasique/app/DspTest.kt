@@ -2,8 +2,7 @@ package dev.pianobasique.app
 
 import dev.pianobasique.app.audio.Biquad
 import dev.pianobasique.app.audio.FeedbackGuard
-import dev.pianobasique.app.audio.OutputLimiter
-import dev.pianobasique.app.audio.Reverb
+import dev.pianobasique.app.audio.V22Limiter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -25,17 +24,27 @@ class DspTest {
     }
 
     @Test
-    fun `limiter is transparent below minus three dbfs`() {
-        val limiter = OutputLimiter(48_000)
-        val quiet = 0.5f
+    fun `limiter is transparent below the v22 threshold`() {
+        val limiter = V22Limiter(48_000)
+        val quiet = 0.3f // -10.5 dBFS, under the -9 dB threshold
         val output = limiter.process(quiet, -quiet)
-        assertEquals(quiet, output[0], 0.0001f)
-        assertEquals(-quiet, output[1], 0.0001f)
+        assertEquals(quiet, output[0], 0.002f)
+        assertEquals(-quiet, output[1], 0.002f)
+    }
+
+    @Test
+    fun `limiter compresses loud material like the v22 stage`() {
+        val limiter = V22Limiter(48_000)
+        val loud = 1f
+        var output = 0f
+        repeat(4_000) { output = limiter.process(loud, loud)[0] }
+        assertTrue("réduction appliquée", output < .95f)
+        assertTrue("retour conservé", output > .1f)
     }
 
     @Test
     fun `limiter never clips the ceiling`() {
-        val limiter = OutputLimiter(48_000)
+        val limiter = V22Limiter(48_000)
         var peak = 0f
         repeat(4_000) {
             val value = if (it % 2 == 0) 1.6f else -1.6f
@@ -46,16 +55,13 @@ class DspTest {
     }
 
     @Test
-    fun `reverb decays instead of exploding`() {
-        val reverb = Reverb(48_000)
-        reverb.seconds = 2f
-        var energy = 0.0
-        repeat(48_000 * 6) { frame ->
-            val input = if (frame < 480) (sin(frame * 0.05) * 0.5).toFloat() else 0f
-            val out = reverb.process(input, input)
-            if (frame > 48_000 * 5) energy += out[0] * out[0] + out[1] * out[1]
-        }
-        assertTrue("queue disparue après 5 s", energy < 1.0)
+    fun `high pass removes rumble without touching the midrange`() {
+        val rumbleFilter = Biquad().apply { highPass(rate, 100f) }
+        val midFilter = Biquad().apply { highPass(rate, 100f) }
+        val rumble = run(rumbleFilter, 30f)
+        val mid = run(midFilter, 1_000f)
+        assertTrue("infra filtré ($rumble)", rumble < 0.08f)
+        assertTrue("médium conservé ($mid)", mid > 0.45f)
     }
 
     @Test

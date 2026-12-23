@@ -4,10 +4,12 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.log10
+import kotlin.math.max
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
-import kotlin.math.tan
-import kotlin.math.pow
+import kotlin.math.tanh
 
 /** RBJ biquad, recomputed only when a macro changes. */
 class Biquad {
@@ -63,6 +65,19 @@ class Biquad {
         a2 = ((a + 1) - (a - 1) * cs - beta) / a0
     }
 
+
+    fun highPass(sr: Float, freq: Float, q: Float = 0.707f) {
+        val w = (2.0 * PI * (freq.coerceIn(20f, sr * 0.45f) / sr)).toFloat()
+        val alpha = sin(w) / (2 * q)
+        val cs = cos(w)
+        val a0 = 1 + alpha
+        b0 = (1 + cs) / 2 / a0
+        b1 = -(1 + cs) / a0
+        b2 = b0
+        a1 = -2 * cs / a0
+        a2 = (1 - alpha) / a0
+    }
+
     fun peaking(sr: Float, freq: Float, gainDb: Float, q: Float = 1f) {
         val a = 10f.pow(gainDb / 40f)
         val w = (2.0 * PI * (freq / sr)).toFloat()
@@ -90,32 +105,6 @@ class Biquad {
     }
 }
 
-/** Wet-only stereo widener: mid/side scaling, no detune, no artificial phase rotation. */
-class StereoWidth {
-    private val haasLeft = DelayLine(2048)
-    private val haasRight = DelayLine(2048)
-    var width = 1.1f
-    var spreadMs = 30f
-    var sampleRate = 48_000
-
-    fun process(l: Float, r: Float): FloatArray {
-        val delay = (spreadMs * 0.0005f * sampleRate).toInt().coerceIn(0, 512)
-        val mid = (l + r) * 0.5f
-        val side = (l - r) * 0.5f * width
-        val outL = mid + side
-        val outR = mid - side
-        haasLeft.write(outL)
-        haasRight.write(outR)
-        val earlyL = haasLeft.read(delay) * 0.18f
-        val earlyR = haasRight.read((delay * 0.7f).toInt()) * 0.18f
-        return floatArrayOf(outL + earlyR, outR + earlyL)
-    }
-
-    fun reset() {
-        haasLeft.reset(); haasRight.reset()
-    }
-}
-
 class DelayLine(maxSamples: Int) {
     private val buffer = FloatArray(Integer.highestOneBit(maxSamples * 2 - 1))
     private var index = 0
@@ -130,139 +119,17 @@ class DelayLine(maxSamples: Int) {
         return buffer[(index - d) and (buffer.size - 1)]
     }
 
+    fun readLinear(delay: Float): Float {
+        val d = delay.coerceIn(1f, buffer.size - 2f)
+        val whole = d.toInt()
+        val fraction = d - whole
+        val mask = buffer.size - 1
+        val a = buffer[(index - whole) and mask]
+        val b = buffer[(index - whole - 1) and mask]
+        return a * (1f - fraction) + b * fraction
+    }
+
     fun reset() = buffer.fill(0f)
-}
-
-/** Four-line feedback delay network: cheap, stable, and long enough for a hall. */
-class Reverb(sampleRate: Int) {
-    private val rate = sampleRate.toFloat()
-    private val left = List(2) { DelayLine(8192) }
-    private val right = List(2) { DelayLine(8192) }
-    private val lengths = intArrayOf(
-        (0.0297f * sampleRate).toInt(),
-        (0.0371f * sampleRate).toInt(),
-        (0.0411f * sampleRate).toInt(),
-        (0.0437f * sampleRate).toInt()
-    )
-    private val dampL = FloatArray(4)
-    private val dampR = FloatArray(4)
-    private val preLeft = DelayLine(4096)
-    private val preRight = DelayLine(4096)
-
-    var seconds = 1.8f
-    var damping = 0.45f
-    var room = 0.7f
-
-    fun process(l: Float, r: Float): FloatArray {
-        val preDelay = (8 + 22 * room) * 0.001f * rate
-        preLeft.write(l)
-        preRight.write(r)
-        val inL = preLeft.read(preDelay.toInt())
-        val inR = preRight.read(preDelay.toInt())
-        val decay = (-3f * 0.04f / (seconds.coerceIn(0.4f, 6f)))
-        val gain = 10f.pow(decay)
-        val d = damping.coerceIn(0f, 0.95f)
-        val y = FloatArray(4)
-        for (i in 0..1) {
-            y[i] = left[i].read(lengths[i]).let { dampL[i] = it * (1 - d) + dampL[i] * d; dampL[i] * gain }
-        }
-        for (i in 0..1) {
-            y[2 + i] = right[i].read(lengths[2 + i]).let { dampR[2 + i] = it * (1 - d) + dampR[2 + i] * d; dampR[2 + i] * gain }
-        }
-        // Householder feedback keeps the network lossless apart from the decay factor.
-        val sum = (y.sum()) * 0.5f
-        left[0].write(inL + (y[0] - sum) * 0.7f + y[2] * 0.2f)
-        left[1].write(inL + (y[1] - sum) * 0.7f + y[3] * 0.2f)
-        right[0].write(inR + (y[2] - sum) * 0.7f + y[0] * 0.2f)
-        right[1].write(inR + (y[3] - sum) * 0.7f + y[1] * 0.2f)
-        return floatArrayOf((y[0] + y[3]) * 0.5f, (y[1] + y[2]) * 0.5f)
-    }
-
-    fun reset() {
-        left.forEach { it.reset() }
-        right.forEach { it.reset() }
-        preLeft.reset()
-        preRight.reset()
-        dampL.fill(0f)
-        dampR.fill(0f)
-    }
-}
-
-/**
- * Transparent safety limiter: it only moves above -3 dBFS, so ordinary musical peaks and
- * transients pass untouched; the ceiling stays 0.7 dB below full scale.
- */
-class OutputLimiter(sampleRate: Int) {
-    private val release = exp(-1f / (0.12f * sampleRate))
-    private val ceiling = 10f.pow(-0.7f / 20f)
-    private val knee = 10f.pow(-3f / 20f)
-    private var envelope = 0f
-    private var gain = 1f
-
-    fun process(l: Float, r: Float): FloatArray {
-        val peak = maxOf(abs(l), abs(r))
-        // Instant attack, smooth release: a single loud sample is caught, music is untouched.
-        envelope = maxOf(peak, envelope * release)
-        val wanted = if (envelope <= knee) 1f else (knee + (envelope - knee) * 0.30f) / envelope
-        gain = minOf(wanted, gain + 0.05f)
-        return floatArrayOf(softClip(l * gain), softClip(r * gain))
-    }
-
-    private fun softClip(value: Float): Float =
-        if (abs(value) <= ceiling) value else ceiling * (value / abs(value))
-
-    fun reset() {
-        envelope = 0f
-        gain = 1f
-    }
-}
-
-/** Procedural ambience beds, same noise shaping as `makeAmbiencePreset()` in spatial.js. */
-class Ambience(sampleRate: Int) {
-    private val rate = sampleRate
-    var kind = "off"
-    var level = 0f
-    private var seed = 10571
-    private var slow = FloatArray(2)
-    private var mid = FloatArray(2)
-    private var prev = FloatArray(2)
-    private var frames = 0L
-
-    fun set(kind: String, level: Float) {
-        if (this.kind != kind) {
-            this.kind = kind
-            slow.fill(0f); mid.fill(0f); prev.fill(0f); seed = 10571; frames = 0
-        }
-        this.level = level.coerceIn(0f, 1f)
-    }
-
-    fun process(): FloatArray {
-        if (kind == "off" || level <= 0.001f) return SILENCE
-        val out = FloatArray(2)
-        for (ch in 0..1) {
-            seed = seed * 1664525 + 1013904223
-            val white = (seed / 2147483648.0).toFloat()
-            slow[ch] = 0.992f * slow[ch] + 0.008f * white
-            mid[ch] = 0.77f * mid[ch] + 0.23f * white
-            val wash = mid[ch] - slow[ch]
-            val motion = 0.9f + 0.1f * sin(2.0 * PI * frames / (rate * (7.1 + ch * 0.8))).toFloat()
-            out[ch] = if (kind == "rain") {
-                (wash * 0.5f + (white - mid[ch]) * 0.045f) * motion
-            } else {
-                wash * 0.16f + (white - prev[ch]) * 0.015f
-            }
-            prev[ch] = white
-        }
-        frames++
-        val gain = level * if (kind == "vinyl") 0.065f else 0.12f
-        out[0] *= gain
-        out[1] *= gain
-        return out
-    }
-
-    companion object {
-        private val SILENCE = FloatArray(2)
-    }
 }
 
 /**
@@ -326,5 +193,196 @@ class FeedbackGuard(sampleRate: Int) {
 
     companion object {
         const val PROBE_HZ = 997.0
+    }
+}
+
+/** One-pole parameter ramp; `next()` is allocation free and called per block. */
+class Smoothed(value: Float, private val rate: Int, seconds: Float) {
+    private var coefficient = 1f - exp(-1f / (seconds * rate)).toFloat()
+    var current = value
+    var target = value
+
+    fun timeConstant(seconds: Float) {
+        coefficient = 1f - exp(-1f / (seconds * rate)).toFloat()
+    }
+
+    fun next(): Float {
+        current += (target - current) * coefficient
+        return current
+    }
+
+    fun reset(value: Float) {
+        current = value
+        target = value
+    }
+}
+
+fun qFromDb(db: Float): Float = 10f.pow(db / 20f)
+
+/**
+ * V22 output stage: a DynamicsCompressor follow-up (threshold -9 dB, ratio 8, knee 6 dB,
+ * 3 ms attack, 150 ms release) then the soft ceiling curve the PWA applies (linear to .78,
+ * tanh knee, clamped at .908 for full-scale input).
+ */
+class V22Limiter(sampleRate: Int) {
+    private val attack = 1f - exp(-1f / (.003f * sampleRate)).toFloat()
+    private val release = 1f - exp(-1f / (.15f * sampleRate)).toFloat()
+    private var envelope = 0f
+    private var gain = 1f
+
+    private val threshold = 10f.pow(-9f / 20f)
+    private val knee = 6f
+    private val ratio = 8f
+
+    fun process(l: Float, r: Float): FloatArray {
+        val peak = max(abs(l), abs(r))
+        val coefficient = if (peak > envelope) attack else release
+        envelope += (peak - envelope) * coefficient
+        gain = if (envelope <= 1e-6f) 1f else staticGainDb(envelope)
+        OUT[0] = ceiling(l * gain)
+        OUT[1] = ceiling(r * gain)
+        return OUT
+    }
+
+    /** Linear gain that the V22 compressor applies to a given input peak. */
+    fun staticGainDb(peak: Float): Float {
+        val db = 20f * log10(peak.coerceAtLeast(1e-9f))
+        val over = db - 20f * log10(threshold)
+        val reduction = when {
+            over <= -knee / 2f -> 0f
+            over >= knee / 2f -> over * (1f - 1f / ratio)
+            else -> {
+                val x = over + knee / 2f
+                x * x / (2f * knee) * (1f - 1f / ratio)
+            }
+        }
+        return 10f.pow(-reduction / 20f)
+    }
+
+    private fun ceiling(value: Float): Float {
+        val magnitude = abs(value)
+        val shaped = if (magnitude <= .78f) magnitude else .78f + .14f * tanh((magnitude - .78f) / .14f)
+        return if (value < 0f) -shaped else shaped
+    }
+
+    fun reset() {
+        envelope = 0f
+        gain = 1f
+    }
+
+    private companion object {
+        val OUT = FloatArray(2)
+    }
+}
+
+/**
+ * Ambience bed with the V22 rules: generated noise shaped like `makeAmbiencePreset`, normalised
+ * to the same RMS target, then the hp 115 / lp 6800 bus and the ducking gain.
+ */
+class Ambience(sampleRate: Int) {
+    private val rate = sampleRate
+    private val size = sampleRate * 4
+    private val rainLeft = FloatArray(size)
+    private val rainRight = FloatArray(size)
+    private val vinylLeft = FloatArray(size)
+    private val vinylRight = FloatArray(size)
+    private var position = 0
+    var kind = "off"
+        private set
+    var level = 0f
+        private set
+    private var gain = 0f
+    private val busLeft = Biquad().apply { highPass(rate.toFloat(), Dynamics.AMBIENCE_HP, qFromDb(1f)) }
+    private val busRight = Biquad().apply { highPass(rate.toFloat(), Dynamics.AMBIENCE_HP, qFromDb(1f)) }
+    private val lowLeft = Biquad().apply { lowPass(rate.toFloat(), Dynamics.AMBIENCE_LP, qFromDb(1f)) }
+    private val lowRight = Biquad().apply { lowPass(rate.toFloat(), Dynamics.AMBIENCE_LP, qFromDb(1f)) }
+
+    init {
+        generate(rainLeft, 10571, .12f, vinyl = false)
+        generate(rainRight, 18433, .12f, vinyl = false)
+        generate(vinylLeft, 44381, .065f, vinyl = true)
+        generate(vinylRight, 52711, .065f, vinyl = true)
+    }
+
+    private fun generate(buffer: FloatArray, seed0: Int, targetRms: Float, vinyl: Boolean) {
+        var seed = seed0
+        var slow = 0f
+        var mid = 0f
+        var previous = 0f
+        var peak = 0f
+        for (i in buffer.indices) {
+            seed = seed * 1664525 + 1013904223
+            val white = seed / 2147483648f
+            slow = .992f * slow + .008f * white
+            mid = .77f * mid + .23f * white
+            val wash = mid - slow
+            val motion = .9f + .1f * sin(2.0 * PI * i / (rate * 7.1)).toFloat()
+            buffer[i] = if (!vinyl) (wash * .50f + (white - mid) * .045f) * motion else wash * .16f + (white - previous) * .015f
+            previous = white
+            peak = max(peak, abs(buffer[i]))
+        }
+        if (vinyl) {
+            var t = 1.2
+            val length = (.018f * rate).toInt()
+            while (t < buffer.size.toFloat() / rate - .5f) {
+                val at = (t * rate).toInt()
+                for (i in 0 until length) {
+                    if (at + i >= buffer.size) break
+                    val envelope = sin(Math.PI * i / length).toFloat()
+                    seed = seed * 1664525 + 1013904223
+                    buffer[at + i] += seed / 2147483648f * envelope * envelope * .13f
+                    peak = max(peak, abs(buffer[at + i]))
+                }
+                seed = seed * 1664525 + 1013904223
+                t += 2.5f + abs(seed / 2147483648f) * 3f
+            }
+        }
+        // makeLoop: remove DC, seam the loop, then normalise to the same RMS target.
+        var mean = 0.0
+        for (value in buffer) mean += value
+        mean /= buffer.size
+        for (i in buffer.indices) buffer[i] -= mean.toFloat()
+        val fade = minOf((.25f * rate).toInt(), buffer.size / 4)
+        for (i in 0 until fade) {
+            val mix = i.toFloat() / fade
+            buffer[i] = buffer[buffer.size - fade + i] * (1 - mix) + buffer[i] * mix
+        }
+        var energy = 0.0
+        for (i in 0 until buffer.size - fade) energy += buffer[i].toDouble() * buffer[i]
+        val rms = kotlin.math.sqrt(energy / (buffer.size - fade)).toFloat()
+        val scale = minOf(8f, .58f / peak.coerceAtLeast(1e-6f), targetRms / rms.coerceAtLeast(1e-9f))
+        for (i in buffer.indices) buffer[i] *= scale
+    }
+
+    fun set(kind: String, level: Float) {
+        this.kind = kind
+        this.level = level.coerceIn(0f, 1f)
+    }
+
+    fun adapt(density: Int, rms: Float) {
+        gain = if (kind == "off" || kind == "none" || kind.isEmpty()) 0f else Dynamics.ambienceGain(level, density, rms)
+    }
+
+    /** Ambience never enters the anti-feedback gate: output only, exactly like the PWA. */
+    fun process(): FloatArray {
+        if (gain <= 1e-5f) return SILENCE
+        val vinyl = kind == "vinyl"
+        val sourceL = if (vinyl) vinylLeft else rainLeft
+        val sourceR = if (vinyl) vinylRight else rainRight
+        OUT[0] = busLeft.process(lowLeft.process(sourceL[position]) * gain)
+        OUT[1] = busRight.process(lowRight.process(sourceR[position]) * gain)
+        position++
+        if (position >= size) position = 0
+        return OUT
+    }
+
+    fun reset() {
+        position = 0
+        busLeft.reset(); busRight.reset(); lowLeft.reset(); lowRight.reset()
+    }
+
+    private companion object {
+        val SILENCE = FloatArray(2)
+        val OUT = FloatArray(2)
     }
 }

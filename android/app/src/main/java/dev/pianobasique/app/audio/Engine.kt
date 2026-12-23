@@ -13,6 +13,7 @@ import java.io.File
 import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.max
+import kotlin.math.pow
 import kotlin.math.sqrt
 
 class EngineException(message: String) : Exception(message)
@@ -24,104 +25,6 @@ data class StartInfo(
     val bufferFrames: Int,
     val latencyMs: Float
 )
-
-class LiveChain(sampleRate: Int, private val mechanics: Mechanics) {
-    private val rate = sampleRate.toFloat()
-    private val reverb = Reverb(sampleRate)
-    private val width = StereoWidth().apply { this.sampleRate = sampleRate }
-    private val lowCutL = Biquad().apply { lowPass(rate, 9_000f) }
-    private val lowCutR = Biquad().apply { lowPass(rate, 9_000f) }
-    private val shelfL = Biquad().apply { lowShelf(rate, 220f, 2f) }
-    private val shelfR = Biquad().apply { lowShelf(rate, 220f, 2f) }
-    private val presenceL = Biquad().apply { peaking(rate, 2_600f, 0f) }
-    private val presenceR = Biquad().apply { peaking(rate, 2_600f, 0f) }
-    private val airL = Biquad().apply { highShelf(rate, 7_500f, 0f) }
-    private val airR = Biquad().apply { highShelf(rate, 7_500f, 0f) }
-    private val limiter = OutputLimiter(sampleRate)
-    val guard = FeedbackGuard(sampleRate)
-    val ambience = Ambience(sampleRate)
-
-    @Volatile private var params = Macros.Params()
-    @Volatile var enabled = false
-    @Volatile var probing = false
-    @Volatile var measuring = false
-    private val probeStereo = FloatArray(2)
-    private val extra = FloatArray(2)
-
-    fun configure(next: Macros.Params) {
-        val previous = params
-        params = next
-        if (next.wetCut != previous.wetCut) {
-            lowCutL.lowPass(rate, next.wetCut)
-            lowCutR.lowPass(rate, next.wetCut)
-        }
-        if (next.lowShelfDb != previous.lowShelfDb) {
-            shelfL.lowShelf(rate, 220f, next.lowShelfDb)
-            shelfR.lowShelf(rate, 220f, next.lowShelfDb)
-        }
-        if (next.presenceDb != previous.presenceDb) {
-            presenceL.peaking(rate, 2_600f, next.presenceDb)
-            presenceR.peaking(rate, 2_600f, next.presenceDb)
-        }
-        if (next.airDb != previous.airDb) {
-            airL.highShelf(rate, 7_500f, next.airDb)
-            airR.highShelf(rate, 7_500f, next.airDb)
-        }
-        width.width = next.width
-        width.spreadMs = 12f + next.felt * 26f
-        reverb.seconds = next.seconds
-        reverb.room = next.room
-        reverb.damping = 0.25f + next.felt * 0.5f
-        mechanics.releaseGain = next.releaseGain
-        mechanics.pedalGain = next.pedalGain
-    }
-
-    /** Wet-only, exactly like the PWA: the direct sound stays acoustic, never re-injected. */
-    fun process(left: Float, right: Float): FloatArray {
-        if (measuring) guard.feed(left, right)
-        if (probing) {
-            val tone = guard.probe()
-            probeStereo[0] = tone; probeStereo[1] = tone
-            return probeStereo
-        }
-        if (!enabled) return SILENCE
-        val wet = reverb.process(left, right)
-        val gain = params.wetGain
-        var l = wet[0] * gain
-        var r = wet[1] * gain
-        val wide = width.process(l, r)
-        l = lowCutL.process(wide[0])
-        r = lowCutR.process(wide[1])
-        l = shelfL.process(l)
-        r = shelfR.process(r)
-        l = presenceL.process(l)
-        r = presenceR.process(r)
-        l = airL.process(l)
-        r = airR.process(r)
-        extra.fill(0f)
-        mechanics.render(extra)
-        val bed = ambience.process()
-        l += extra[0] + bed[0]
-        r += extra[1] + bed[1]
-        val limited = limiter.process(l, r)
-        return limited
-    }
-
-    fun reset() {
-        reverb.reset()
-        width.reset()
-        lowCutL.reset(); lowCutR.reset()
-        shelfL.reset(); shelfR.reset()
-        presenceL.reset(); presenceR.reset()
-        airL.reset(); airR.reset()
-        limiter.reset()
-        mechanics.reset()
-    }
-
-    private companion object {
-        val SILENCE = FloatArray(2)
-    }
-}
 
 /** Interleaved single-producer / single-consumer ring, sized for a few hundred ms. */
 class FloatRing(capacity: Int) {
@@ -154,8 +57,13 @@ class FloatRing(capacity: Int) {
 class Engine(private val context: Context, private val emit: (String) -> Unit) {
 
     private val bank = SampleBank(context)
-    private val mechanics = Mechanics(bank)
+    @Volatile private var matter: Matter? = null
     private var chain: LiveChain? = null
+    private var adaptThread: Thread? = null
+    @Volatile private var noteTimes = LongArray(64)
+    @Volatile private var noteCount = 0
+    @Volatile private var lastStatsAt = 0L
+    private val irLock = Any()
     private var record: AudioRecord? = null
     private var track: AudioTrack? = null
     private var captureThread: Thread? = null
@@ -214,7 +122,6 @@ class Engine(private val context: Context, private val emit: (String) -> Unit) {
                 ?: availableOutputs.filter { it.usb }.singleOrNull()
         if (output == null) throw EngineException("Choisis explicitement une sortie audio USB du piano.")
         stopInternal(keepDesired = true)
-        bank.preload(listOf("rel28", "rel52", "rel76", "pedalD1", "pedalU1"))
         desiredInput = input
         desiredOutput = output
         inputLabel = input.label
@@ -249,9 +156,13 @@ class Engine(private val context: Context, private val emit: (String) -> Unit) {
         record = capture
         sampleRate = capture.sampleRate
         val frames = max(capture.bufferSizeInFrames / 2, 128)
-        val live = LiveChain(sampleRate, mechanics)
+        val layer = Matter(bank, sampleRate).also { it.preload() }
+        matter = layer
+        val live = LiveChain(sampleRate, layer)
         chain = live
-        pendingParams?.let { live.configure(it) }
+        val initial = pendingParams ?: Macros.Params()
+        live.configure(initial)
+        rebuildImpulse(live, initial.seconds)
 
         val minTrack = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_FLOAT)
         if (minTrack <= 0) throw EngineException("Sortie PCM stéréo indisponible.")
@@ -276,6 +187,7 @@ class Engine(private val context: Context, private val emit: (String) -> Unit) {
             priority = Thread.MAX_PRIORITY
             start()
         }
+        adaptThread = Thread({ adaptLoop(live) }, "piano-adapt").apply { start() }
         return StartInfo(input, outInfo, sampleRate, frames, (capture.bufferSizeInFrames + audioTrack.bufferSizeInFrames) * 1000f / sampleRate)
         } catch (error: Exception) {
             stopInternal()
@@ -371,8 +283,10 @@ class Engine(private val context: Context, private val emit: (String) -> Unit) {
                 Thread.sleep(2)
                 continue
             }
-            var sum = 0.0
             val live = chain
+            live?.drain()
+            lastStatsAt = SystemClock.elapsedRealtime()
+            var sum = 0.0
             for (frame in 0 until frames) {
                 val processed = live?.process(input[frame * 2], input[frame * 2 + 1]) ?: ZERO
                 output[frame * 2] = processed[0]
@@ -402,8 +316,10 @@ class Engine(private val context: Context, private val emit: (String) -> Unit) {
         runCatching { track?.pause(); track?.flush() }
         captureThread?.let { runCatching { it.join(400) } }
         renderThread?.let { runCatching { it.join(400) } }
+        adaptThread?.let { runCatching { it.join(400) } }
         captureThread = null
         renderThread = null
+        adaptThread = null
         runCatching { record?.stop() }
         runCatching { record?.release() }
         runCatching { track?.stop() }
@@ -432,13 +348,54 @@ class Engine(private val context: Context, private val emit: (String) -> Unit) {
         stopInternal(keepDesired = false)
         captureTimer?.interrupt()
         captureTimer = null
-        runCatching { mechanics.reset() }
+        runCatching { matter?.reset() }
     }
 
     fun setParams(json: String) {
         val next = Macros.Params.fromJson(json)
         pendingParams = next
-        chain?.configure(next)
+        val live = chain ?: return
+        live.configure(next)
+        if (live.needsImpulse(next.seconds)) rebuildImpulse(live, next.seconds)
+    }
+
+    /** The impulse response is built off the audio thread, then swapped in. */
+    private fun rebuildImpulse(live: LiveChain, seconds: Float) {
+        Thread({
+            synchronized(irLock) {
+                if (!live.needsImpulse(seconds)) return@synchronized
+                val channels = ImpulseResponse.build(sampleRate, seconds)
+                live.installImpulse(channels, seconds)
+            }
+        }, "piano-ir").start()
+    }
+
+    /** 200 ms adaptation loop: note density and input level drive the V22 gain staging. */
+    private fun adaptLoop(live: LiveChain) {
+        while (running) {
+            try {
+                Thread.sleep(200)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return
+            }
+            if (!running) return
+            val now = SystemClock.elapsedRealtime()
+            val level = if (rmsDb <= -89f) 0f else 10.0.pow(rmsDb / 20.0).toFloat()
+            live.adapt(recentNotes(now), level)
+            if (live.enabled && now - lastStatsAt > 500) {
+                live.mute()
+                emit("{\"type\":\"audio\",\"state\":\"stale\",\"message\":\"Analyse audio interrompue. Retour coupe.\"}")
+            }
+        }
+    }
+
+    private fun recentNotes(now: Long): Int {
+        var count = 0
+        val times = noteTimes
+        val size = minOf(noteCount, times.size)
+        for (i in 0 until size) if (now - times[i] < 1_800) count++
+        return count
     }
 
     fun setAmbience(kind: String, level: Float) {
@@ -446,15 +403,14 @@ class Engine(private val context: Context, private val emit: (String) -> Unit) {
     }
 
     fun note(d: IntArray) {
-        mechanics.note(d)
+        if (d.size >= 3 && (d[0] and 0xF0) == 0x90 && d[2] > 0) {
+            noteTimes[noteCount % noteTimes.size] = SystemClock.elapsedRealtime()
+            noteCount = (noteCount + 1) and Int.MAX_VALUE
+        }
+        matter?.note(d)
     }
 
-    fun mute() {
-        chain?.let {
-            it.enabled = false
-            it.reset()
-        }
-    }
+    fun mute() = chain?.mute()
 
     fun scan(): Boolean {
         val live = chain ?: throw EngineException("Capture USB non démarrée.")

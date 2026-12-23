@@ -15,7 +15,11 @@ for (const file of [
   'android/app/src/main/java/dev/pianobasique/app/audio/Engine.kt',
   'android/app/src/main/java/dev/pianobasique/app/audio/AudioDevices.kt',
   'android/app/src/main/java/dev/pianobasique/app/midi/MidiHub.kt',
-  'android/app/src/main/java/dev/pianobasique/app/audio/Mechanics.kt',
+  'android/app/src/main/java/dev/pianobasique/app/audio/Matter.kt',
+  'android/app/src/main/java/dev/pianobasique/app/audio/ImpulseResponse.kt',
+  'android/app/src/main/java/dev/pianobasique/app/audio/PartitionedConvolver.kt',
+  'android/app/src/main/java/dev/pianobasique/app/audio/LiveChain.kt',
+  'android/app/src/main/java/dev/pianobasique/app/audio/Fft.kt',
   'android/app/src/main/java/dev/pianobasique/app/audio/Wav.kt',
   '.github/workflows/android.yml'
 ]) {
@@ -48,9 +52,11 @@ assert.match(engine, /aucun basculement silencieux/i, 'Un routage différent est
 assert.match(engine, /isPianoCapture/, 'Seule une entrée USB de piano est acceptée');
 assert.match(engine, /onDevicesChanged/, 'Reconnexion après débranchement');
 assert.match(engine, /restored/, 'La reconnexion est signalée à la vue');
-assert.match(engine, /OutputLimiter/, 'Limiteur de sortie présent');
-assert.match(engine, /FeedbackGuard/, 'Anti-larsen natif');
-assert.match(engine, /wetGain/, 'Bus wet seul : aucun retour dry');
+assert.match(engine, /V22Limiter|LiveChain/, 'Étage de sortie V22 branché');
+assert.match(read('android/app/src/main/java/dev/pianobasique/app/audio/LiveChain.kt'), /FeedbackGuard/, 'Anti-larsen natif');
+assert.match(engine, /guard\.(finish|reset|sustained)|guard =/, 'Le test anti-larsen reste piloté par le moteur');
+assert.match(read('android/app/src/main/java/dev/pianobasique/app/audio/LiveChain.kt'), /wetGain/, 'Bus wet seul : aucun retour dry');
+assert.doesNotMatch(engine, /\bwetGain\b/, 'Le moteur ne mélange pas le signal sec');
 
 const devices = read('android/app/src/main/java/dev/pianobasique/app/audio/AudioDevices.kt');
 assert.match(devices, /TYPE_BUILTIN_MIC/, 'Micro identifié pour être exclu');
@@ -61,9 +67,27 @@ assert.match(devices, /yamaha\|clavinova/, 'CLP-825 reconnu par son nom');
 const dsp = read('android/app/src/main/java/dev/pianobasique/app/audio/Dsp.kt');
 assert.match(dsp, /PROBE_HZ = 997\.0/, 'Sonde anti-larsen à 997 Hz');
 assert.match(dsp, /consecutive >= 3/, 'Seul un retour soutenu est traité comme larsen');
-assert.match(dsp, /ceiling = 10f\.pow\(-0\.7f \/ 20f\)/, 'Plafond transparent à -0,7 dBFS');
-assert.match(dsp, /class Reverb/, 'Réverbération native');
+assert.match(dsp, /class V22Limiter/, 'Compresseur et plafond V22');
+assert.match(dsp, /tanh\(\(magnitude - \.78f\) \/ \.14f\)/, 'Courbe de plafond identique à la PWA');
+assert.doesNotMatch(dsp, /class Reverb/, 'Aucune réverbération synthétique : la V22 est convolutive');
+assert.doesNotMatch(dsp, /class StereoWidth/, 'Aucun élargisseur à retard de phase');
 assert.doesNotMatch(dsp, /createOscillator/, 'Aucun piano virtuel');
+
+const impulse = read('android/app/src/main/java/dev/pianobasique/app/audio/ImpulseResponse.kt');
+assert.match(impulse, /1234567 \+ ch \* 937/, 'Même graine que makeImpulse (V22)');
+assert.match(impulse, /exp\(-6\.9 \* i \/ n\)/, 'Même décroissance que la V22');
+assert.match(impulse, /35f, \.26f/, 'Premières réflexions 35/57/89/127 ms');
+assert.match(impulse, /127f, \.09f/, 'Quatre premières réflexions par canal');
+
+const convolver = read('android/app/src/main/java/dev/pianobasique/app/audio/PartitionedConvolver.kt');
+assert.match(convolver, /class PartitionedConvolver/, 'Convolution FFT partitionnée');
+assert.match(convolver, /offset >= block|offset < block/, 'Partitions non uniformes, sans latence ajoutée');
+assert.match(convolver, /headTaps/, 'Tête FIR directe pour les premiers échantillons');
+
+const chain = read('android/app/src/main/java/dev/pianobasique/app/audio/LiveChain.kt');
+assert.match(chain, /micDirect|micCross/, 'Matrice virtualMics après la convolution');
+assert.match(chain, /DELAY_TAP_LEVELS/, 'Délai fini à trois répétitions');
+assert.match(chain, /ambience\.process\(\)/, 'Ambiance hors du portail anti-larsen');
 
 const midi = read('android/app/src/main/java/dev/pianobasique/app/midi/MidiHub.kt');
 assert.match(midi, /android\.media\.midi\.MidiManager/, 'API MIDI Android');
@@ -75,9 +99,12 @@ const macros = read('android/app/src/main/java/dev/pianobasique/app/audio/Macros
 assert.match(macros, /acousticParams/, 'Mêmes définitions que la PWA');
 assert.match(macros, /wetGain/);
 
-const mechanics = read('android/app/src/main/java/dev/pianobasique/app/audio/Mechanics.kt');
-assert.match(mechanics, /mechanics\/\$name\.ogg|mechanics\//, 'Échantillons réels embarqués');
-assert.match(mechanics, /0x90/, 'Déclenchement sur note-on seulement');
+const matter = read('android/app/src/main/java/dev/pianobasique/app/audio/Matter.kt');
+assert.match(matter, /bank\.get\(name\)/, 'Échantillons réels chargés depuis la banque');
+assert.match(read('android/app/src/main/java/dev/pianobasique/app/audio/SampleBank.kt'), /mechanics\/\$name\.ogg/, 'Mêmes Ogg que la PWA');
+assert.match(matter, /pressed\[event\[1\]\] = event\[2\]/, 'Mémoire de vélocité par touche');
+assert.match(matter, /recent\.size >= 3/, 'Plafond de densité identique au rendu Web');
+assert.match(matter, /panGains|panLeft/, 'Panoramique stéréo des mécaniques');
 
 // --- shared interface --------------------------------------------------------
 const index = read('index.html');
