@@ -82,6 +82,15 @@ passer tout le flux du piano.
 Aucun message de mode (CC120/121/123) n'est sondé, et aucun fragment SysEx n'est envoyé : ils ne
 sont pas des messages complets certifiés.
 
+### Où lancer le scan
+
+Dans l'application, le bouton **Sonder les contrôleurs du piano** apparaît en mode Yamaha connecté,
+sous les boutons de connexion. Il exige que les FX audio soient coupés : la mesure doit porter sur le
+piano seul, pas sur un retour traité. Le scan joue une note par contrôleur, affiche une ligne de
+résumé, puis un rapport JSON copiable à coller dans la conversation pour figer les statuts.
+
+La capture est ouverte pour la durée du scan puis refermée : aucune écoute ne reste active.
+
 ### SysEx : ce qu'on prend de ConPianist, et ce qu'on ne prend pas
 
 ConPianist (hugbug) a rétro-conçu le protocole Yamaha des CSP : `GET`, `SET`, `RESET`, `EVENTS`, avec

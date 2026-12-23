@@ -48,6 +48,17 @@ assert.equal(new DataView(midi.buffer).getUint32(18),midi.length-22,'Taille de p
 assert.ok(!midi.some((b,i)=>i>21&&(b&240)===192),'Aucun Program Change dans le MIDI exporté');
 
 const mac=await import(new URL('../macros.js',import.meta.url).href+'?t='+Date.now());
+
+// --- scan des contrôleurs ------------------------------------------------
+// Le bouton doit exister, être révélé en mode Yamaha, et mesurer le vrai piano :
+// capture USB directe, pas de sortie FX interposée.
+assert.match(html, /id="midiScan"/, 'bouton de scan');
+assert.match(html, /\$\('midiScan'\)\.hidden=!native\.active/, 'scan disponible en mode Yamaha seulement');
+assert.match(html, /new MidiScan\(\{send/, 'scan branché sur la sortie MIDI');
+assert.match(html, /getFloatFrequencyData/, 'centroïde spectral mesuré');
+assert.match(html, /Coupe les FX audio avant de sonder/, 'scan refusé si les FX sont actifs');
+assert.match(html, /native\.allow\(autoControllers\(result\.profile\)\)/, 'capacités mises à jour après scan');
+assert.match(html, /id="scanJson"/, 'rapport copiable');
 const {acousticParams,midiCc}=mac;
 const p=acousticParams({felt:40,warmth:60,mechanics:30,resonance:50,space:50,intensity:100});
 const msgs=midiCc(p);

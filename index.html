@@ -54,6 +54,9 @@ footer{font-size:11px;color:#77857d;line-height:1.5}
   <button id="connect" class="primary" type="button">Connecter mon piano</button>
   <div class="row"><button id="nativeOff" type="button" hidden>Retour clavier natif</button><button id="usbCapture" type="button" hidden>Connecter / rétablir audio USB</button></div>
   <button id="demo" type="button">Démo sans piano</button>
+  <button id="midiScan" class="chip" type="button" hidden>Sonder les contrôleurs du piano</button>
+  <p id="scanReport" class="status" role="status" aria-live="polite"></p>
+  <textarea id="scanJson" class="status" rows="8" readonly hidden aria-label="Rapport du scan"></textarea>
   <div class="row chips"><button id="fx" class="chip" type="button" hidden>Activer les FX</button></div>
   <div id="fxPanel" hidden>
     <label class="macro" for="fxLevel"><span class="macro-name">Niveau réverbération / délai</span><span class="macro-value" id="fxLevelValue">75 %</span><input id="fxLevel" type="range" min="0" max="100" value="75"><small>Retour parallèle · le piano direct reste intact</small></label>
@@ -156,6 +159,7 @@ import {renderDemo,demoAcoustics} from './demo-piano.js';
 import {scheduleMatter} from './matter.js';
 import {MACROS,DEFAULT_MACROS,NEUTRAL_MACROS,acousticParams,orbVisual,envelope,legacyMacros,YamahaLive,CreativeMidi,creativePerformance,yamahaVoice,nativeSettings,nativePerformance} from './macros.js';
 import {autoControllers,loadProfile} from './midi-profile.js';
+import {MidiScan} from './midi-scan.js';
 
 const $=id=>document.getElementById(id);
 const NATIVE=window.__PIANOBASIQUE_NATIVE__===true;
@@ -571,6 +575,7 @@ $('connect').onclick=async()=>{
   finally{connecting=false;update();}
 };
 $('nativeOff').onclick=()=>{if(rec)stopRecord();const ok=stopNative();void shutdownAcoustic();if(ok)$('hint').textContent='Local Control ON envoyé. Clavier autonome.';update();};
+$('midiScan').onclick=async()=>{try{await runMidiScan();}catch(e){$('scanReport').textContent='';error(e);}};
 $('usbCapture').onclick=async()=>{try{if(native.active&&!acoustic.active)await openAudio(true);else if(acoustic.active){if(acoustic.stream?.getAudioTracks()[0]?.muted){await shutdownAcoustic();await openAudio(true);}else{await resumeAudio(acoustic.c);acoustic.resumeAmbience();update();}}}catch(e){error(e);}};
 for(const id of ['nativeMode','nativeVoice','nativeSource','nativeChannel'])$(id).onchange=()=>{
   stopNative();void shutdownAcoustic('Configuration modifiée. Reconnecte le piano.');update();
@@ -1070,6 +1075,41 @@ function updateMeters(){
 }
 setInterval(updateMeters,180);
 
+// ---------- scan des contrôleurs ----------
+// Le scan mesure ce que le piano joue, pas ce qu'il devrait jouer : capture USB directe,
+// sans passer par les FX, et un silence mesurable vaut verdict d'absence.
+async function openScanCapture(){
+  const id=$('usbIn').value;
+  const stream=await navigator.mediaDevices.getUserMedia({audio:{...(id?{deviceId:{exact:id}}:{}),channelCount:2,echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  const ctx=new AudioContext(),src=ctx.createMediaStreamSource(stream);
+  const split=ctx.createChannelSplitter(2),left=ctx.createAnalyser(),right=ctx.createAnalyser();
+  left.fftSize=right.fftSize=4096;split.connect(left,0);split.connect(right,1);src.connect(split);
+  const freq=new Float32Array(left.frequencyBinCount),time=new Float32Array(2048);
+  const rms=a=>{a.getFloatTimeDomainData(time);let sum=0;for(const x of time)sum+=x*x;return Math.sqrt(sum/time.length);};
+  const centroid=a=>{a.getFloatFrequencyData(freq);let num=0,den=0;for(let i=1;i<freq.length;i++){const power=Math.pow(10,freq[i]/10);num+=i*power;den+=power;}return den>0?num/den*(ctx.sampleRate/2)/freq.length:0;};
+  const mono=(stream.getAudioTracks()[0]?.getSettings().channelCount??2)===1;
+  return {
+    measure(){const l=rms(left),r=rms(right);return {centroid:centroid(left),rms:(l+r)/2,balance:mono||!(l+r)?0:(r-l)/(l+r)};},
+    async close(){for(const track of stream.getTracks())track.stop();await ctx.close();}
+  };
+}
+async function runMidiScan(){
+  if(acoustic.active||acoustic.opening)throw Error('Coupe les FX audio avant de sonder : le scan mesure le piano seul.');
+  const out=midi?.outputs.get($('midiOut').value);
+  if(!out||out.state!=='connected')throw Error('Connecte le piano en mode Yamaha avant de sonder.');
+  const profile=await loadProfile();
+  const capture=await openScanCapture();
+  $('scanReport').textContent='Scan en cours · le piano va jouer seul, ne touche à rien.';
+  try{
+    const scan=new MidiScan({send:data=>out.send(data),measure:capture.measure,wait:ms=>new Promise(done=>setTimeout(done,ms))});
+    const result=await scan.run(profile);
+    native.allow(autoControllers(result.profile));
+    if(!result.ok){$('scanReport').textContent='Scan interrompu · '+result.message;return;}
+    $('scanReport').textContent='Scan terminé · validés : '+(result.report.verified.join(', ')||'aucun')+' · muets : '+(result.report.silent.join(', ')||'aucun');
+    $('scanJson').value=JSON.stringify(result.report,null,2);$('scanJson').hidden=false;
+  } finally { await capture.close(); }
+}
+
 // ---------- état ----------
 function update(){
   const hasTake=take.some(on);
@@ -1077,6 +1117,8 @@ function update(){
   $('nativeOff').hidden=!native.active&&!native.needsLocalOn;
   $('nativeOff').disabled=busy||openingUSB||finishingPCM;
   $('usbCapture').hidden=!native.active;
+  $('midiScan').hidden=!native.active;
+  $('midiScan').disabled=rec||busy||connecting||openingUSB;
   $('usbCapture').textContent=acoustic.active?(acoustic.c?.state==='running'&&!acoustic.stream?.getAudioTracks()[0]?.muted?'Audio USB connecté':'Rétablir audio USB'):'Connecter audio USB';
   $('usbCapture').disabled=(acoustic.active&&acoustic.c?.state==='running'&&!acoustic.stream?.getAudioTracks()[0]?.muted)||ambienceLoading||busy||rec||openingUSB||finishingPCM||testingOutput||textures.opening;
   for(const id of ['nativeMode','nativeVoice','nativeSource','nativeChannel','midiIn','midiOut','neutral'])$(id).disabled=rec||busy||openingUSB||finishingPCM||connecting;
