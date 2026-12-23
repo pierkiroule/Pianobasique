@@ -85,3 +85,7 @@ Chaque tentative redemande un accès Web MIDI, sans SysEx, et attend jusqu'à tr
 ## V20 — Compatibilité des API Android
 
 Rétablit les wrappers des temporisateurs du moteur de particules pour éviter les appels natifs avec un récepteur invalide. Parcourt les maplike Web MIDI par forEach, ouvre explicitement les ports avant l'écoute et indique précisément l'étape en erreur lors de la connexion. Préserve les paramètres sonores et le mode démo. Cache v20. Validation matérielle Android/CLP-825 encore nécessaire.
+
+## V21 — Mise à jour PWA fiable
+
+Le worker précharge la nouvelle version sans réutiliser le cache HTTP, vérifie la version HTML, active immédiatement le cache complet et ne sert que son propre cache. L'application propose une actualisation explicite sans interrompre une prise ou un piano piloté. Les enregistrements IndexedDB sont conservés. Le mode hors connexion est conservé. Une ancienne page déjà ouverte doit être rechargée une fois après activation du worker.
