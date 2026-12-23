@@ -200,7 +200,7 @@ const reference = {
 };
 
 const target = process.argv[2] || 'android/app/src/test/resources/v22-reference.json';
-fs.writeFileSync(target, JSON.stringify(reference));
+fs.writeFileSync(target, JSON.stringify(reference, null, 1));
 console.log('Référence V22 écrite :', target);
 console.log('IR', impulseData.length, 'échantillons · crête', impulseData.peak, '· rms', impulseData.rms,
   '· corrélation', impulseData.correlation, '· décroissance', impulseData.decaySeconds, 's');
