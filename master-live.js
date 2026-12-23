@@ -174,11 +174,11 @@ export class MasterLive {
       // Sustained loud input after the player's notes cease is a conservative fault.
       const idle=performance.now()-(this.lastNoteAt||0)>2400;
       this.feedbackFrames=this.enabled&&idle&&s.rms>.12?this.feedbackFrames+1:0;
-      if (this.enabled && (s.peak > .92 || this.feedbackFrames>=8)) {
+      if (this.enabled && this.feedbackFrames>=8) {
         if(this.recording)this.captureInvalid=true;
         this.mute();
         this.verified = false;
-        this.report('Retour coupé : niveau d’entrée excessif. Refaire le test.');
+        this.report('Retour coupé : signal fort persistant sans nouvelle note MIDI. Refaire le test.');
       }
     }
     if (data.l && this.recording) {
