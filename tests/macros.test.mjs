@@ -133,3 +133,58 @@ assert.deepEqual(pc.filter(e=>!e.generated),pedal);
 assert.ok(pc.some(e=>e.generated&&e.d[0]===144&&e.t>100&&e.t<3000),'Sustain nourrit le nuage');
 assert.ok(!pc.some(e=>e.generated&&e.d[0]===144&&e.d[1]===60&&e.t<3000),'Sustain physique protégé');
 console.log('Particules sensibles : notes originales intactes, octaves, rémanence, sustain et collisions : OK');
+
+// Exercise the actual connection handler with a simulated Android Web MIDI API.
+const {runInNewContext}=await import('node:vm');
+const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+const midiCode=html.slice(html.indexOf('// ---------- MIDI ----------'),html.indexOf("$('nativeOff').onclick"));
+const makePort=(id,name='',manufacturer='')=>({id,name,manufacturer,state:'connected',open:async()=>{}});
+const makeAccess=(ins=[],outs=[])=>({inputs:new Map(ins.map(p=>[p.id,p])),outputs:new Map(outs.map(p=>[p.id,p]))});
+function connectHarness(accesses,onWait=()=>{}){
+  const els=new Map(),errors=[],starts=[];
+  const el=id=>{
+    if(!els.has(id))els.set(id,{value:id==='nativeMode'?'native':'',options:[],replaceChildren(...args){this.options=args;this.value='';},add(o){this.options.push(o);},pause(){}});
+    return els.get(id);
+  };
+  let requests=0,waits=0;
+  const native={active:false,needsLocalOn:false,start(...args){starts.push(args);this.active=true;}};
+  const ctx={
+    $:el,Option:function(text,value){this.text=text;this.value=value;},navigator:{requestMIDIAccess:async opts=>{assert.equal(opts.sysex,false);return accesses[Math.min(requests++,accesses.length-1)];}},
+    busy:false,rec:false,openingUSB:false,connecting:false,midi:null,input:null,native,
+    document:{hidden:false},clearError(){},error:e=>errors.push(e.message),update(){},shutdownAcoustic:async()=>{},ensureAmbienceRoute:async()=>{},nativeConfig:()=>({}),creative:{configure(){}},creativeOptions:()=>({}),
+    setTimeout(fn){onWait(++waits);fn();},stopNative:()=>true,stopRecord(){},
+  };
+  runInNewContext(midiCode,ctx);
+  return {connect:()=>el('connect').onclick(),el,ctx,starts,errors,requests:()=>requests,waits:()=>waits};
+}
+const yamIn=makePort('i','Clavinova'),yamOut=makePort('o','Clavinova');
+const empty=makeAccess(),ready=makeAccess([yamIn],[yamOut]);
+const retry=connectHarness([empty,ready]);
+await retry.connect();
+assert.match(retry.errors[0],/Aucun piano MIDI détecté.*0 entrée/);
+assert.equal(retry.waits(),12);
+assert.equal(retry.el('advanced').open,true);
+await retry.connect();
+assert.equal(retry.requests(),2,'Un nouvel accès est demandé après une liste vide');
+assert.equal(retry.starts.length,1);
+assert.equal(empty.onstatechange,null,'Ancien écouteur détaché');
+const late=makeAccess();
+const delayed=connectHarness([late],n=>{if(n===2)late.inputs.set('i',yamIn);if(n===4)late.outputs.set('o',yamOut);});
+await delayed.connect();
+assert.equal(delayed.starts.length,1,'Ports Android tardifs acceptés');
+assert.equal(delayed.waits(),4);
+const multiple=makeAccess([makePort('a'),makePort('b')],[yamOut]);
+const ambiguous=connectHarness([multiple]);
+await ambiguous.connect();
+assert.match(ambiguous.errors[0],/Plusieurs entrées MIDI détectées/);
+assert.equal(ambiguous.starts.length,0);
+const missingOut=connectHarness([makeAccess([yamIn])]);
+await missingOut.connect();
+assert.match(missingOut.errors[0],/aucune sortie/);
+const vendor=connectHarness([makeAccess([makePort('x','USB MIDI','Yamaha')],[makePort('y','USB MIDI','Yamaha')])]);
+await vendor.connect();
+assert.equal(vendor.starts.length,1,'Fabricant Yamaha reconnu même avec un nom générique');
+const unrelated=connectHarness([makeAccess([makePort('x','USB MIDI')],[makePort('y','USB MIDI')])]);
+await unrelated.connect();
+assert.equal(unrelated.starts.length,0,'Ne jamais désactiver Local Control sur un appareil non identifié');
+console.log('Web MIDI Android : nouvelle tentative, ports tardifs, ambiguïté, sortie manquante et fabricant : OK');
