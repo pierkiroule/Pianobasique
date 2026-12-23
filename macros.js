@@ -211,7 +211,7 @@ export const PARTICLE_MODES = Object.freeze({
 });
 export class CreativeMidi {
   constructor(emit,{later=setTimeout,cancel=clearTimeout,now=()=>performance.now(),seed=0x65b3a19}={}){
-    this.emit=emit;this.later=later;this.cancel=cancel;this.now=now;this.seed=seed>>>0;
+    this.emit=emit;this.later=(fn,ms)=>later(fn,ms);this.cancel=id=>cancel(id);this.now=now;this.seed=seed>>>0;
     this.held=new Map();this.sounding=new Map();this.timers=new Set();
     this.pedals=new Set();this.sustained=new Map();this.pedalParticles=new Set();this.memory=new Map();this.attacks=[];
     this.opts={particles:'off',density:.42,presence:.65,trail:.45,variation:.65,bpm:80,echo:0};

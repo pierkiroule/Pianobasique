@@ -81,3 +81,7 @@ L'arpégiateur est remplacé par un moteur MIDI génératif original : Halo (not
 ## V19 — Détection Web MIDI Android
 
 Chaque tentative redemande un accès Web MIDI, sans SysEx, et attend jusqu'à trois secondes que les ports USB apparaissent. La sélection reconnaît le nom et le fabricant Yamaha. Les erreurs distinguent absence de périphérique, sortie manquante, choix de port ambigu et échec d'autorisation. Aucun changement des macros, des particules, du moteur audio ni du rendu de démo. Cache PWA v19. Tests simulés ; validation matérielle CLP-825/Android nécessaire.
+
+## V20 — Compatibilité des API Android
+
+Rétablit les wrappers des temporisateurs du moteur de particules pour éviter les appels natifs avec un récepteur invalide. Parcourt les maplike Web MIDI par forEach, ouvre explicitement les ports avant l'écoute et indique précisément l'étape en erreur lors de la connexion. Préserve les paramètres sonores et le mode démo. Cache v20. Validation matérielle Android/CLP-825 encore nécessaire.
