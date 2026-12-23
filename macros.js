@@ -1,4 +1,4 @@
-import {accept, engineState, feltControls, PEDAL_CCS, velocity} from './lutherie.js';
+import {accept, engineState, feltControls, PASS_CCS, PEDAL_CCS, split14, VELOCITY_PREFIX, velocity, velocity14} from './lutherie.js';
 
 // Seven macros -> one coherent acoustic state. Audio only: no voice change, no extra instrument.
 export const MACROS = [
@@ -126,19 +126,30 @@ export function nativeVelocity(v, felt, softness = .35) {
 export function nativePerformance(events, config) {
   const ch=config.channel, source=config.source, state=nativeSettings(config.params);
   const engine=engineState(config.params.macros||config.params);
-  return events.flatMap(e=>{
+  const out=[];let prefix=null;
+  for(const e of events){
     const d=e.d,t=d[0]&240;
-    if((d[0]&15)!==source)return [];
-    if(t===144&&d[2]>0)return [{t:e.t,d:[144|ch,d[1],velocity(d[2],engine,d[1],0)]}];
-    if(t===128||(t===144&&!d[2]))return [{t:e.t,d:[128|ch,d[1],0]}];
-    if(t===176&&PEDAL_CCS.includes(d[1]))return [{t:e.t,d:[176|ch,d[1],d[1]===67?Math.max(d[2],state.soft):d[2]]}];
-    return [];
-  });
+    if(!d||(d[0]&15)!==source)continue;
+    if(t===144&&d[2]>0){
+      if(prefix!==null){
+        const [high,low]=split14(velocity(velocity14(prefix,d[2]),engine,d[1],0,0,16383));
+        if(high)out.push({t:e.t,d:[176|ch,VELOCITY_PREFIX,high]});
+        out.push({t:e.t,d:[144|ch,d[1],low]});
+      }else out.push({t:e.t,d:[144|ch,d[1],velocity(d[2],engine,d[1],0)]});
+      continue;
+    }
+    if(t===128||(t===144&&!d[2])){out.push({t:e.t,d:[128|ch,d[1],0]});continue;}
+    if(t===176&&d[1]===VELOCITY_PREFIX){prefix=d[2];continue;}
+    if(t===176&&PEDAL_CCS.includes(d[1])){out.push({t:e.t,d:[176|ch,d[1],d[1]===67?Math.max(d[2],state.soft):d[2]]});continue;}
+    if(t===176&&PASS_CCS.includes(d[1])){out.push({t:e.t,d:[176|ch,d[1],d[2]]});continue;}
+    if(t===160||t===224)out.push({t:e.t,d:[t|ch,d[1],d[2]]});
+  }
+  return out;
 }
 export class YamahaLive {
   constructor(now=()=>performance.now()){
     this.now=now;this.output=null;this.active=false;this.needsLocalOn=false;this.notes=new Set();this.echo=new Map();this.last=new Map();this.physicalSoft=0;this.engine=null;this.attacks=0;
-    this.allowed=new Set([64,66]);
+    this.allowed=new Set([64,66]);this.prefix=null;
   }
   send(data,echo=false){
     if(this.output?.state!=='connected')throw Error('Sortie MIDI Yamaha indisponible.');
@@ -184,7 +195,17 @@ export class YamahaLive {
     const t=d[0]&240;
     if(t===144&&d[2]>0){
       const engine=this.engine||{felt:this.state.felt,touch:this.state.softness,variation:0};
-      this.send([144|this.channel,d[1],velocity(d[2],engine,d[1],engine.variation,this.attacks++)],true);this.notes.add(d[1]);return true;
+      const note=d[1], variation=engine.variation, index=this.attacks++;
+      // A CC88 prefix pairs with this note: regenerating the 7-bit value alone would throw
+      // away the instrument's own resolution, so the pair is shaped and rebuilt as 14 bits.
+      if(this.prefix!==null){
+        const wide=velocity(velocity14(this.prefix,d[2]),engine,note,variation,index,16383);
+        const [high,low]=split14(wide);
+        if(high)this.send([176|this.channel,VELOCITY_PREFIX,high],true);
+        this.prefix=null;
+        this.send([144|this.channel,note,low],true);this.notes.add(note);return true;
+      }
+      this.send([144|this.channel,note,velocity(d[2],engine,note,variation,index)],true);this.notes.add(note);return true;
     }
     if(t===128||(t===144&&!d[2])){
       if(this.notes.delete(d[1]))this.send([128|this.channel,d[1],0],true);
@@ -194,6 +215,16 @@ export class YamahaLive {
       if(d[1]===67){this.physicalSoft=d[2];if(this.allowed.has(67))this.cc(67,Math.max(d[2],this.state.soft),this.channel,true);}
       else this.cc(d[1],d[2]);
       return true;
+    }
+    if(t===176&&d[1]===VELOCITY_PREFIX){
+      // Held back: it is replayed with its note, once, so the pair can never desynchronise.
+      this.prefix=d[2];return true;
+    }
+    if(t===176&&PASS_CCS.includes(d[1])){
+      this.send([176|this.channel,d[1],d[2]],true);return true;
+    }
+    if(t===160||t===224){
+      this.send([t|this.channel,d[1],d[2]],true);return true;
     }
     return false;
   }

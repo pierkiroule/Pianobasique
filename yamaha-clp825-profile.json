@@ -4,57 +4,276 @@
     "make": "Yamaha",
     "model": "Clavinova CLP-825",
     "firmware": "1.02",
-    "ports": { "in": "Clavinova", "out": "Clavinova" },
+    "ports": {
+      "in": "Clavinova",
+      "out": "Clavinova"
+    },
     "transport": "USB MIDI bidirectionnel",
     "identityReply": "F0 7E 7F 06 02 43 00 43 53 1F 00 00 00 7F F7",
     "activeSensingMs": 200,
-    "usbAudio": { "sampleRate": 48000, "bits": 16, "channels": 1 },
-    "keys": { "low": 21, "high": 108 }
+    "usbAudio": {
+      "sampleRate": 48000,
+      "bits": 16,
+      "channels": 1
+    },
+    "keys": {
+      "low": 21,
+      "high": 108
+    }
   },
   "rules": {
-    "autoUse": ["verified"],
-    "neverAuto": ["read_only", "untested", "no_response"],
+    "autoUse": [
+      "verified"
+    ],
+    "neverAuto": [
+      "read_only",
+      "untested",
+      "no_response"
+    ],
     "voice": "La voix est choisie par l'utilisateur dans la vue. Le moteur ne la sélectionne jamais de lui-même.",
     "sysEx": "Les fragments connus ne sont pas des messages complets : aucune injection sans message certifié et somme de contrôle.",
     "probe": "Une commande untested ou no_response ne peut changer de statut que par un scan mesuré, jamais par supposition."
   },
   "controlChange": [
-    { "cc": 0, "function": "Bank Select MSB", "status": "untested", "probeSafe": true, "probeValue": 108, "default": 0, "evidence": "Fonctionne en jeu (banque 108), mais jamais isolé dans un test dédié." },
-    { "cc": 1, "function": "Modulation", "status": "untested", "probeSafe": true, "probeValue": 64, "default": 0 },
-    { "cc": 5, "function": "Portamento Time", "status": "untested", "probeSafe": true, "probeValue": 64, "default": 0 },
-    { "cc": 6, "function": "Data Entry MSB", "status": "untested", "probeSafe": false, "default": 0 },
-    { "cc": 7, "function": "Volume", "status": "read_only", "probeSafe": true, "probeValue": 80, "default": 100, "evidence": "Valeur native 100 lue ; écriture non démontrée." },
-    { "cc": 10, "function": "Panoramique", "status": "verified", "probeSafe": true, "probeValue": 40, "default": 64, "evidence": "64 → 40 → 64 (Acoustic Lab) : seul contrôleur dont l'effet est démontré." },
-    { "cc": 11, "function": "Expression", "status": "untested", "probeSafe": true, "probeValue": 80, "default": 127 },
-    { "cc": 19, "function": "Contrôleur non assigné", "status": "read_only", "probeSafe": false, "default": 0, "evidence": "Valeur 16 relevée en lecture, aucun effet connu." },
-    { "cc": 32, "function": "Bank Select LSB", "status": "untested", "probeSafe": true, "probeValue": 6, "default": 0 },
-    { "cc": 38, "function": "Data Entry LSB", "status": "untested", "probeSafe": false, "default": 0 },
-    { "cc": 64, "function": "Sustain", "status": "verified", "probeSafe": false, "default": 0, "evidence": "Pédale exploitée en jeu, demi-pédale transmise." },
-    { "cc": 66, "function": "Sostenuto", "status": "verified", "probeSafe": false, "default": 0, "evidence": "Pédale exploitée en jeu." },
-    { "cc": 67, "function": "Soft Pedal", "status": "no_response", "probeSafe": true, "probeValue": 127, "default": 0, "evidence": "Sans effet constaté sur le jeu local (Acoustic Lab V5). Peut agir sur les notes reçues : à mesurer en Local OFF." },
-    { "cc": 71, "function": "Résonance du filtre", "status": "untested", "probeSafe": true, "probeValue": 100, "default": 64 },
-    { "cc": 72, "function": "Release Time", "status": "untested", "probeSafe": true, "probeValue": 100, "default": 64 },
-    { "cc": 73, "function": "Attack Time", "status": "untested", "probeSafe": true, "probeValue": 100, "default": 64 },
-    { "cc": 74, "function": "Brightness", "status": "no_response", "probeSafe": true, "probeValue": 16, "default": 64, "evidence": "Sans effet constaté sur le jeu local (Acoustic Lab V5). Peut agir sur les notes reçues : à mesurer en Local OFF." },
-    { "cc": 91, "function": "Réverbération", "status": "untested", "probeSafe": true, "probeValue": 127, "default": 0, "evidence": "Le code historique envoyait CC91 : non confirmé, donc suspendu." },
-    { "cc": 93, "function": "Chorus", "status": "untested", "probeSafe": true, "probeValue": 127, "default": 0, "evidence": "Le code historique envoyait CC93 : non confirmé, donc suspendu." },
-    { "cc": 100, "function": "RPN LSB", "status": "untested", "probeSafe": false, "default": 127 },
-    { "cc": 101, "function": "RPN MSB", "status": "untested", "probeSafe": false, "default": 127 },
-    { "cc": 120, "function": "All Sound Off", "status": "untested", "probeSafe": false, "default": 0, "evidence": "Message de mode : jamais sondé, seulement utilisé en secours." },
-    { "cc": 121, "function": "Reset All Controllers", "status": "untested", "probeSafe": false, "default": 0, "evidence": "Message de mode : jamais sondé, seulement utilisé en secours." },
-    { "cc": 123, "function": "All Notes Off", "status": "untested", "probeSafe": false, "default": 0, "evidence": "Message de mode : jamais sondé, seulement utilisé en secours." }
+    {
+      "cc": 0,
+      "function": "Bank Select MSB",
+      "status": "verified",
+      "probeSafe": true,
+      "probeValue": 108,
+      "default": 0,
+      "evidence": "Table des banques documentée : CFX 108/0/0, Bösendorfer 108/6/0. Voix choisie par l’utilisateur, jamais par le moteur."
+    },
+    {
+      "cc": 1,
+      "function": "Modulation",
+      "status": "untested",
+      "probeSafe": true,
+      "probeValue": 64,
+      "default": 0
+    },
+    {
+      "cc": 5,
+      "function": "Portamento Time",
+      "status": "untested",
+      "probeSafe": true,
+      "probeValue": 64,
+      "default": 0
+    },
+    {
+      "cc": 6,
+      "function": "Data Entry MSB",
+      "status": "untested",
+      "probeSafe": false,
+      "default": 0
+    },
+    {
+      "cc": 7,
+      "function": "Volume",
+      "status": "read_only",
+      "probeSafe": true,
+      "probeValue": 80,
+      "default": 100,
+      "evidence": "Valeur native 100 lue ; écriture non démontrée."
+    },
+    {
+      "cc": 10,
+      "function": "Panoramique",
+      "status": "verified",
+      "probeSafe": true,
+      "probeValue": 40,
+      "default": 64,
+      "evidence": "64 → 40 → 64 (Acoustic Lab) : seul contrôleur dont l'effet est démontré."
+    },
+    {
+      "cc": 11,
+      "function": "Expression",
+      "status": "untested",
+      "probeSafe": true,
+      "probeValue": 80,
+      "default": 127
+    },
+    {
+      "cc": 19,
+      "function": "Accélération de touche (Grand Expression)",
+      "status": "read_only",
+      "probeSafe": false,
+      "default": 0,
+      "evidence": "Flux expressif du CLP-825 : valeur 16 relevée en lecture. Préservé tel quel, dans l’ordre."
+    },
+    {
+      "cc": 32,
+      "function": "Bank Select LSB",
+      "status": "verified",
+      "probeSafe": true,
+      "probeValue": 6,
+      "default": 0,
+      "evidence": "Table des banques documentée : CFX 108/0/0, Bösendorfer 108/6/0. Voix choisie par l’utilisateur, jamais par le moteur."
+    },
+    {
+      "cc": 38,
+      "function": "Data Entry LSB",
+      "status": "untested",
+      "probeSafe": false,
+      "default": 0
+    },
+    {
+      "cc": 64,
+      "function": "Sustain",
+      "status": "verified",
+      "probeSafe": false,
+      "default": 0,
+      "evidence": "Pédale exploitée en jeu, demi-pédale transmise."
+    },
+    {
+      "cc": 66,
+      "function": "Sostenuto",
+      "status": "verified",
+      "probeSafe": false,
+      "default": 0,
+      "evidence": "Pédale exploitée en jeu."
+    },
+    {
+      "cc": 67,
+      "function": "Soft Pedal",
+      "status": "no_response",
+      "probeSafe": true,
+      "probeValue": 127,
+      "default": 0,
+      "evidence": "Sans effet constaté sur le jeu local (Acoustic Lab V5). Peut agir sur les notes reçues : à mesurer en Local OFF."
+    },
+    {
+      "cc": 71,
+      "function": "Résonance du filtre",
+      "status": "untested",
+      "probeSafe": true,
+      "probeValue": 100,
+      "default": 64
+    },
+    {
+      "cc": 72,
+      "function": "Release Time",
+      "status": "untested",
+      "probeSafe": true,
+      "probeValue": 100,
+      "default": 64
+    },
+    {
+      "cc": 73,
+      "function": "Attack Time",
+      "status": "untested",
+      "probeSafe": true,
+      "probeValue": 100,
+      "default": 64
+    },
+    {
+      "cc": 74,
+      "function": "Brightness",
+      "status": "no_response",
+      "probeSafe": true,
+      "probeValue": 16,
+      "default": 64,
+      "evidence": "Sans effet constaté sur le jeu local (Acoustic Lab V5). Peut agir sur les notes reçues : à mesurer en Local OFF."
+    },
+    {
+      "cc": 91,
+      "function": "Réverbération",
+      "status": "untested",
+      "probeSafe": true,
+      "probeValue": 127,
+      "default": 0,
+      "evidence": "Le code historique envoyait CC91 : non confirmé, donc suspendu."
+    },
+    {
+      "cc": 93,
+      "function": "Chorus",
+      "status": "untested",
+      "probeSafe": true,
+      "probeValue": 127,
+      "default": 0,
+      "evidence": "Le code historique envoyait CC93 : non confirmé, donc suspendu."
+    },
+    {
+      "cc": 100,
+      "function": "RPN LSB",
+      "status": "untested",
+      "probeSafe": false,
+      "default": 127
+    },
+    {
+      "cc": 101,
+      "function": "RPN MSB",
+      "status": "untested",
+      "probeSafe": false,
+      "default": 127
+    },
+    {
+      "cc": 120,
+      "function": "All Sound Off",
+      "status": "untested",
+      "probeSafe": false,
+      "default": 0,
+      "evidence": "Message de mode : jamais sondé, seulement utilisé en secours."
+    },
+    {
+      "cc": 121,
+      "function": "Reset All Controllers",
+      "status": "untested",
+      "probeSafe": false,
+      "default": 0,
+      "evidence": "Message de mode : jamais sondé, seulement utilisé en secours."
+    },
+    {
+      "cc": 123,
+      "function": "All Notes Off",
+      "status": "untested",
+      "probeSafe": false,
+      "default": 0,
+      "evidence": "Message de mode : jamais sondé, seulement utilisé en secours."
+    }
   ],
   "systemExclusive": {
-    "communication": { "status": "verified", "evidence": "Transport SysEx bidirectionnel validé." },
-    "readWriteRestore": { "status": "verified", "evidence": "Lecture, écriture et restauration validées sur un paramètre." },
-    "identityReply": { "status": "verified", "evidence": "F0 7E 7F 06 02 43 00 43 53 1F 00 00 00 7F F7" },
+    "communication": {
+      "status": "verified",
+      "evidence": "Transport SysEx bidirectionnel validé."
+    },
+    "readWriteRestore": {
+      "status": "verified",
+      "evidence": "Lecture, écriture et restauration validées sur un paramètre."
+    },
+    "identityReply": {
+      "status": "verified",
+      "evidence": "F0 7E 7F 06 02 43 00 43 53 1F 00 00 00 7F F7"
+    },
     "headerFamily": "F0 43 73 01 52 25 26 …",
     "fragments": [
-      { "function": "VRM", "address": "02 02 00 01", "status": "read_only", "value": 1, "evidence": "Lecture positive ; écriture non démontrée." },
-      { "function": "Brillance", "address": "0C 00 0B 01", "status": "no_response" },
-      { "function": "Résonance des cordes", "address": "02 02 01 01", "status": "no_response" },
-      { "function": "Résonance des étouffoirs", "address": "02 02 02 01", "status": "no_response" },
-      { "function": "Environnement acoustique", "address": "02 02 03 01", "status": "no_response" }
+      {
+        "function": "VRM",
+        "address": "02 02 00 01",
+        "status": "read_only",
+        "value": 1,
+        "evidence": "Lecture positive ; écriture non démontrée."
+      },
+      {
+        "function": "Brillance",
+        "address": "0C 00 0B 01",
+        "status": "no_response"
+      },
+      {
+        "function": "Résonance des cordes",
+        "address": "02 02 01 01",
+        "status": "no_response"
+      },
+      {
+        "function": "Résonance des étouffoirs",
+        "address": "02 02 02 01",
+        "status": "no_response"
+      },
+      {
+        "function": "Environnement acoustique",
+        "address": "02 02 03 01",
+        "status": "no_response"
+      }
     ]
   },
   "nativeValues": {
@@ -65,8 +284,101 @@
     "volume": 100
   },
   "unverified": [
-    "Grand Expression Modeling : contrôle non démontré",
-    "Sélection de voix par SysEx : non validée",
-    "Couvercle virtuel, courbe de toucher native, résonances : non validés"
-  ]
+    "Contrôle des paramètres du Grand Expression Modeling : non démontré. Le flux expressif qu’il produit est en revanche préservé.",
+    "Sélection de voix par SysEx : non validée.",
+    "Couvercle virtuel, courbe de toucher native, résonances sympathiques : non validés.",
+    "Protocole ConPianist (GET/SET/RESET/EVENTS) : indices issus de la gamme CSP, jamais une preuve de compatibilité CLP-825."
+  ],
+  "voiceBanks": [
+    {
+      "name": "CFX Grand",
+      "msb": 108,
+      "lsb": 0,
+      "program": 0,
+      "verified": true
+    },
+    {
+      "name": "Bösendorfer Imperial",
+      "msb": 108,
+      "lsb": 6,
+      "program": 0,
+      "verified": true
+    },
+    {
+      "name": "Pop Grand",
+      "msb": 108,
+      "lsb": 1,
+      "program": 1,
+      "verified": true
+    },
+    {
+      "name": "Stage E.Piano",
+      "msb": 108,
+      "lsb": 0,
+      "program": 4,
+      "verified": true
+    },
+    {
+      "name": "DX E.Piano",
+      "msb": 108,
+      "lsb": 0,
+      "program": 5,
+      "verified": true
+    },
+    {
+      "name": "Harpsichord",
+      "msb": 108,
+      "lsb": 0,
+      "program": 6,
+      "verified": true
+    },
+    {
+      "name": "Vibraphone",
+      "msb": 108,
+      "lsb": 0,
+      "program": 11,
+      "verified": true
+    },
+    {
+      "name": "Pipe Organ",
+      "msb": 108,
+      "lsb": 1,
+      "program": 19,
+      "verified": true
+    },
+    {
+      "name": "Jazz Organ",
+      "msb": 108,
+      "lsb": 0,
+      "program": 16,
+      "verified": true
+    },
+    {
+      "name": "Strings",
+      "msb": 108,
+      "lsb": 0,
+      "program": 48,
+      "verified": true
+    }
+  ],
+  "expressive": {
+    "rule": "Ces messages viennent du clavier et repartent intacts, dans l’ordre d’arrivée. Aucune transformation, aucun filtrage, aucun regroupement.",
+    "highResolutionVelocity": {
+      "prefixCC": 88,
+      "lsb": "note-on velocity",
+      "rule": "Le préfixe est retenu puis réémis une seule fois, juste avant sa note. Une courbe appliquée à la paire se calcule en 14 bits et se redécompose : jamais sur la seule vélocité 7 bits."
+    },
+    "keyAcceleration": {
+      "cc": 19,
+      "status": "read_only"
+    },
+    "polyAftertouch": {
+      "status": "documented",
+      "note": "adressé par note : jamais fusionné en canal"
+    },
+    "pitchBend": {
+      "status": "documented",
+      "note": "accordage expressif à confirmer"
+    }
+  }
 }

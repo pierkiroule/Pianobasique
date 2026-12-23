@@ -139,7 +139,10 @@ suppression du retour audio wet est planifiée, module par module, dans [LUTHERI
   donc sans divergence entre ce qu'on entend et ce qu'on exporte.
 - Courbe de vélocité identique à la référence éprouvée à Toucher 35 %, puis équilibre des registres,
   micro-variations déterministes (±1,5 unité) et plancher à 1 : le pianissimo reste audible, le
-  fortissimo reste à 127 sans feutre.
+  fortissimo reste à 127 sans feutre. Tous les macros à zéro rendent le jeu exactement tel quel.
+- Le flux expressif du CLP-825 est préservé, dans l'ordre : accélération de touche (CC19), vélocité
+  haute résolution (préfixe CC88 recomposé en 14 bits avec sa note), aftertouch polyphonique, pitch
+  bend.
 - Feutrage MIDI continu en CC74 avec hystérésis de la pédale douce, demi-pédale conservée, `note-on 0`
   normalisé en note-off, Active Sensing et notes hors clavier filtrés, notes bloquées impossibles.
 - Une seule morphose Original → O•°, interpolée sur les 88 touches ; aucun preset supplémentaire.

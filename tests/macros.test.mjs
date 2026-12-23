@@ -108,12 +108,35 @@ now=30;bridge.receive([176,66,127]);assert.deepEqual(sent.at(-1),[176,66,127]);
 bridge.allow([74,67]);
 bridge.set(p100);assert.deepEqual(sent.slice(-2),[[176,74,16],[176,67,127]]);
 bridge.allow([]);
-bridge.receive([176,10,0]);assert.ok(!sent.some(d=>d[0]===176&&d[1]===10));
+bridge.receive([176,10,0]);assert.deepEqual(sent.at(-1),[176,10,0],'Panoramique émis par le piano relayé');
+bridge.receive([176,3,20]);assert.ok(!sent.some(d=>d[0]===176&&d[1]===3),'Contrôleur hors flux non transmis');
 assert.equal(bridge.stop(),true);assert.ok(sent.some(d=>d[0]===128&&d[1]===60));assert.deepEqual(sent.at(-1),[176,122,127]);
 bridge.start(out,'cfx',0,1,p50);out.state='disconnected';assert.equal(bridge.stop(),false);assert.equal(bridge.needsLocalOn,true);
 out.state='connected';assert.equal(bridge.stop(),true);assert.deepEqual(sent.at(-1),[176,122,127]);
 const replay=nativePerformance([{t:0,d:[144,60,90]},{t:100,d:[176,66,127]},{t:200,d:[128,60,0]},{t:300,d:[176,10,0]}],{source:0,channel:1,params:p100});
-assert.deepEqual(replay,[{t:0,d:[145,60,velocity(90,engineState(p100.macros),60,0)]},{t:100,d:[177,66,127]},{t:200,d:[129,60,0]}]);
+assert.deepEqual(replay,[{t:0,d:[145,60,velocity(90,engineState(p100.macros),60,0)]},{t:100,d:[177,66,127]},{t:200,d:[129,60,0]},{t:300,d:[177,10,0]}],'Panoramique conservé dans la prise');
+
+// --- expressive stream ----------------------------------------------------
+// A CC88 prefix belongs to the note that follows it: both are shaped together, in order,
+// so the instrument's 14-bit resolution survives.
+const wide=[{t:0,d:[176,88,100]},{t:0,d:[144,60,64]},{t:10,d:[160,60,77]},{t:20,d:[128,60,0]}];
+const replayed=nativePerformance(wide,{source:0,channel:1,params:p50});
+assert.equal(replayed[0].d[1],88,'préfixe réémis avant la note');
+assert.equal(replayed[1].d[0],145,'note-on après son préfixe');
+assert.deepEqual(replayed[2],{t:10,d:[161,60,77]},'aftertouch polyphonique intact');
+assert.deepEqual(replayed[3],{t:20,d:[129,60,0]},'note-off intact');
+
+const live2=new YamahaLive(()=>0),sent2=[],out2={state:'connected',send:d=>sent2.push([...d])};
+live2.start(out2,'cfx',0,0,p50);
+const before=sent2.length;
+live2.receive([176,88,100]);assert.equal(sent2.length,before,'préfixe retenu, pas envoyé seul');
+live2.receive([144,62,64]);
+assert.equal(sent2.at(-2)[0],176);assert.equal(sent2.at(-2)[1],88,'préfixe recomposé');
+assert.equal(sent2.at(-1)[0],144);assert.equal(sent2.at(-1)[1],62,'note après préfixe');
+live2.receive([160,62,90]);assert.deepEqual(sent2.at(-1),[160,62,90],'aftertouch relayé');
+live2.receive([224,0,64]);assert.deepEqual(sent2.at(-1),[224,0,64],'pitch bend relayé');
+live2.receive([176,19,16]);assert.deepEqual(sent2.at(-1),[176,19,16],'accélération de touche relayée');
+live2.stop();
 console.log('Yamaha Live : banques, stéréo sans CC10, feutre, pédales, échos, restauration et relecture : OK');
 
 const chord=[{t:0,d:[144,60,90]},{t:10,d:[144,64,80]},{t:20,d:[144,67,80]},{t:1200,d:[128,60,0]},{t:1201,d:[128,64,0]},{t:1202,d:[128,67,0]}];

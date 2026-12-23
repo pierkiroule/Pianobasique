@@ -100,7 +100,13 @@ assert.deepEqual(accept([0x90, 60, 80], 0), [0x90, 60, 80], 'note-on transmis');
 assert.deepEqual(accept([0x90, 60, 0], 0), [0x80, 60, 0], 'note-on 0 normalisé en note-off');
 assert.deepEqual(accept([0x80, 60, 64], 0), [0x80, 60, 0], 'note-off normalisé');
 assert.deepEqual(accept([0xB0, 64, 90], 0), [0xB0, 64, 90], 'pédale transmise');
-assert.equal(accept([0xB0, 74, 20], 0), null, 'CC74 entrant ignoré');
+// Le flux du piano n'est pas censuré : un contrôleur qu'il émet est relayé tel quel.
+assert.deepEqual(accept([0xB0, 74, 20], 0), [0xB0, 74, 20], 'CC74 entrant relayé');
+assert.deepEqual(accept([0xB0, 19, 16], 0), [0xB0, 19, 16], 'accélération de touche préservée');
+assert.deepEqual(accept([0xB0, 88, 64], 0), [0xB0, 88, 64], 'préfixe haute résolution préservé');
+assert.deepEqual(accept([0xA0, 64, 77], 0), [0xA0, 64, 77], 'aftertouch polyphonique préservé');
+assert.deepEqual(accept([0xE0, 0, 64], 0), [0xE0, 0, 64], 'pitch bend préservé');
+assert.equal(accept([0xB0, 3, 20], 0), null, 'contrôleur inconnu ignoré');
 assert.equal(accept([0x91, 60, 80], 0), null, 'autre canal ignoré');
 assert.equal(accept([0x90, 20, 80], 0), null, 'note hors clavier filtrée');
 

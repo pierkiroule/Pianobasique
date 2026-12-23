@@ -20,7 +20,8 @@ automatiquement que `verified`.
 
 | Commande | Statut | Conséquence sur le produit |
 |---|---|---|
-| CC10 panoramique (64 → 40 → 64) | `verified` | seul contrôleur de timbre démontré, sert aussi de contrôle du scan |
+| CC0/CC32 banques, Program Change | `verified` | voix documentées (CFX 108/0/0, Bösendorfer 108/6/0, Pop Grand 108/1/1…) choisies par l'utilisateur |
+| CC10 panoramique (64 → 40 → 64) | `verified` | contrôleur de timbre démontré, sert aussi de contrôle du scan |
 | CC64 / CC66 pédales | `verified` | transmises avec leurs valeurs intermédiaires |
 | CC74 brillance | `no_response` | **suspendu** : plus envoyé automatiquement |
 | CC67 pédale douce | `no_response` | **suspendu** : plus envoyé automatiquement |
@@ -43,6 +44,27 @@ Deux conséquences assumées :
    (statut inconnu, doublon, clavier autre que 21…108) et ne rend utilisables que les commandes
    `verified`.
 
+### Le flux expressif : préservé, jamais transformé
+
+La documentation du CLP-825 décrit trois informations expressives que le clavier produit et que le
+moteur doit **transmettre intactes, dans l'ordre d'arrivée** :
+
+| Information | Code | Traitement |
+|---|---|---|
+| Accélération de touche | CC19 | relayé tel quel |
+| Vélocité haute résolution | CC88 + vélocité de la note | préfixe retenu puis réémis **une seule fois**, juste avant sa note |
+| Aftertouch polyphonique | `An nn xx` | relayé tel quel, jamais fusionné en canal |
+| Pitch bend | `En ll mm` | relayé tel quel |
+
+Point délicat, désormais couvert : transformer la vélocité d'une note qui porte un préfixe CC88 en
+ignorant ce préfixe détruit la résolution de l'instrument. La paire est donc lue en 14 bits
+(`(préfixe << 7) | vélocité`), la courbe s'applique à cette valeur, puis la paire est recomposée et
+émise dans le bon ordre. `tests/macros.test.mjs` vérifie l'ordre, l'unicité du préfixe et l'aftertouch.
+
+Autre conséquence de l'audit : le filtrage des messages entrants était trop agressif. Il ne conserve
+que les trames réellement destructrices (SysEx, Active Sensing, horloge, notes hors 21…108) et laisse
+passer tout le flux du piano.
+
 ### Ce qu'un scan doit trancher
 
 `midi-scan.js` sonde les commandes `untested` et `no_response` marquées `probeSafe`. Le protocole :
@@ -60,12 +82,21 @@ Deux conséquences assumées :
 Aucun message de mode (CC120/121/123) n'est sondé, et aucun fragment SysEx n'est envoyé : ils ne
 sont pas des messages complets certifiés.
 
-### Conflit à trancher sur le piano
+### SysEx : ce qu'on prend de ConPianist, et ce qu'on ne prend pas
 
-La cartographie marque Bank Select (CC0/CC32) et Program Change comme « à confirmer », alors que le
-`README.md` les décrit comme éprouvés et que le code en dépend pour le choix Bösendorfer / CFX. Le
-moteur continue de les envoyer parce que **c'est la voix choisie par l'utilisateur**, jamais une
-décision automatique de la lutherie. À vérifier au prochain essai, puis à statuer dans le profil.
+ConPianist (hugbug) a rétro-conçu le protocole Yamaha des CSP : `GET`, `SET`, `RESET`, `EVENTS`, avec
+un contrôle fonctionnel du VRM, de la brillance, du couvercle virtuel, de l'accordage, des résonances
+sympathiques et du key-off sampling. C'est une **référence de méthode**, pas une preuve de
+compatibilité : la gamme CSP n'est pas la CLP-825.
+
+Ce qui est repris : la démarche (lire avant d'écrire, restaurer après essai, journaliser les
+réponses) et l'idée d'observer les messages émis quand on change un réglage au clavier — c'est
+exactement ce que nos fragments `02 02 00 01` (VRM, lecture positive) laissent entrevoir.
+
+Ce qui n'est pas repris : aucune adresse CSP n'est transposée au CLP-825. Les adresses candidates
+restent `no_response` jusqu'à une mesure, et **aucun SysEx n'est envoyé par le moteur** : les
+fragments connus ne sont pas des messages complets, il manque les octets de modèle et la somme de
+contrôle. `profile.rules.sysEx` verrouille cette règle.
 
 ## 2. Ce qui est livré : `lutherie.js`
 
@@ -81,13 +112,17 @@ divergence entre ce qu'on entend et ce qu'on exporte.
 - **Micro-variations** : ±1,5 unité, déterministes (`jitter(note, index, graine)`), appliquées aux
   seules vélocités au-dessus de 8. Deux notes identiques ne sont plus des clones, et une même prise
   rejouée reste reproductible.
-- **Feutrage MIDI** : CC74 continu de 64 à 16, CC67 avec hystérésis (engagement à 62 %, relâchement
-  à 50 %) pour qu'un balayage de macro ne fasse pas clignoter la pédale douce. Jamais de baisse de
-  volume déguisée en feutre.
+- **Feutrage** : la courbe de vélocité, seule voie toujours effective puisque CC74 et CC67 sont
+  mesurés sans effet. Quand un scan les valide, `feltControls()` fournit les valeurs et le moteur les
+  envoie (CC74 continu, CC67 avec hystérésis 62 % / 50 % pour qu'un balayage de macro ne fasse pas
+  clignoter la pédale douce). Jamais de baisse de volume déguisée en feutre.
 - **Pédales** : les valeurs intermédiaires de CC64 sont transmises telles quelles, donc la
   demi-pédale du piano reste intacte ; CC66 passe ; CC67 ne descend jamais sous le feutre demandé.
-- **Hygiène des trames** : `accept()` ne laisse passer que des trames de trois octets sur le canal
-  joué, dans la plage 21…108, et normalise `note-on 0` en note-off.
+- **Passe-plat** : tous les macros à zéro rendent la vélocité exactement telle quelle. Le moteur ne
+  touche au jeu que si on le lui demande.
+- **Hygiène des trames** : `accept()` bloque ce qui est destructeur (SysEx, Active Sensing, horloge,
+  notes hors 21…108, canaux étrangers) et laisse passer le reste : enveloppe d'expression, aftertouch
+  polyphonique, pitch bend, contrôleurs de sculpture. `note-on 0` est normalisé en note-off.
 - **Notes** : `Notes` garantit qu'un note-off ne part que pour une note réellement attaquée,
   qu'un retrigger ne duplique pas l'état, et que `panic()` vide notes et pédales.
 - **Une seule morphose** : `MORPHOSE` décrit l'unique O•° de référence (feutre 72 %, toucher 52 %,

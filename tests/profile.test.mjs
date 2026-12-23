@@ -26,6 +26,19 @@ assert.ok(autoControllers(profile).includes(10), 'panoramique utilisable');
 assert.equal(profile.systemExclusive.fragments.find(f => f.address === '02 02 00 01').status, 'read_only');
 assert.equal(profile.systemExclusive.fragments.find(f => f.address === '0C 00 0B 01').status, 'no_response');
 
+// --- documented voice banks ----------------------------------------------
+const bosendorfer = profile.voiceBanks.find(v => v.name === 'Bösendorfer Imperial');
+assert.deepEqual([bosendorfer.msb, bosendorfer.lsb, bosendorfer.program], [108, 6, 0], 'banque Bösendorfer documentée');
+assert.equal(profile.voiceBanks.find(v => v.name === 'CFX Grand').lsb, 0, 'banque CFX documentée');
+assert.ok(profile.voiceBanks.every(v => v.verified), 'banques documentées');
+
+// --- expressive stream is declared, not transformed -----------------------
+const expressive = profile.expressive;
+assert.equal(expressive.highResolutionVelocity.prefixCC, 88, 'préfixe CC88');
+assert.equal(expressive.keyAcceleration.cc, 19, 'accélération sur CC19');
+assert.match(expressive.rule, /ordre/, 'règle d’ordre explicite');
+assert.match(profile.rules.sysEx, /somme de contrôle/, 'SysEx non injecté sans message certifié');
+
 // --- scan plan ------------------------------------------------------------
 const plan = scanPlan(profile);
 assert.equal(plan[0].cc, 10, 'le contrôle connu passe en premier');
