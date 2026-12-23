@@ -67,16 +67,21 @@ class MidiHub(context: Context, private val emit: (String) -> Unit) {
         wantedOutput = outputInfo?.let { label(it) } ?: ""
 
         inputDevice = openDevice(midiManager, inputInfo)
+        val framer = MidiFramer { data ->
+            emit(
+                JSONObject()
+                    .put("type", "midi")
+                    .put("direction", "in")
+                    .put("data", JSONArray(data.toList()))
+                    .toString()
+            )
+        }
         val receiver = object : MidiReceiver() {
-            override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {
-                val data = IntArray(count) { msg[offset + it].toInt() and 0xFF }
-                emit(
-                    JSONObject()
-                        .put("type", "midi")
-                        .put("direction", "in")
-                        .put("data", JSONArray(data.toList()))
-                        .toString()
-                )
+            @Synchronized override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {
+                framer.feed(msg, offset, count)
+            }
+            @Synchronized override fun onFlush() {
+                framer.reset()
             }
         }
         incoming = inputDevice?.openOutputPort(0)?.also { it.connect(receiver) }
