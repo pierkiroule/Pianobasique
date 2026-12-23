@@ -138,6 +138,7 @@ export function nativePerformance(events, config) {
 export class YamahaLive {
   constructor(now=()=>performance.now()){
     this.now=now;this.output=null;this.active=false;this.needsLocalOn=false;this.notes=new Set();this.echo=new Map();this.last=new Map();this.physicalSoft=0;this.engine=null;this.attacks=0;
+    this.allowed=new Set([64,66]);
   }
   send(data,echo=false){
     if(this.output?.state!=='connected')throw Error('Sortie MIDI Yamaha indisponible.');
@@ -161,12 +162,15 @@ export class YamahaLive {
       this.active=true;this.set(params);
     }catch(e){this.stop();throw e;}
   }
+  /** Controllers proven on this instrument; everything else stays unheard until a scan measures it. */
+  allow(list){this.allowed=new Set([64,66,...(list||[])]);return this.allowed;}
   set(params){
     this.state=nativeSettings(params);
     this.engine=engineState(params.macros||params);
     if(!this.active)return;
-    this.cc(74,this.state.brightness,this.channel,true);
-    this.cc(67,Math.max(this.physicalSoft,this.state.soft),this.channel,true);
+    // CC74 and CC67 were measured silent on the local path: never sent on assumption.
+    if(this.allowed.has(74))this.cc(74,this.state.brightness,this.channel,true);
+    if(this.allowed.has(67))this.cc(67,Math.max(this.physicalSoft,this.state.soft),this.channel,true);
   }
   accepts(d){
     if(!this.active||!accept(d,this.source))return false;
@@ -187,7 +191,7 @@ export class YamahaLive {
       return true;
     }
     if(t===176&&PEDAL_CCS.includes(d[1])){
-      if(d[1]===67){this.physicalSoft=d[2];this.cc(67,Math.max(d[2],this.state.soft),this.channel,true);}
+      if(d[1]===67){this.physicalSoft=d[2];if(this.allowed.has(67))this.cc(67,Math.max(d[2],this.state.soft),this.channel,true);}
       else this.cc(d[1],d[2]);
       return true;
     }

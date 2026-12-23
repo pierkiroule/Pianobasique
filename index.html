@@ -155,6 +155,7 @@ import {stereoStats,makeLoop,makeAmbiencePreset} from './spatial.js';
 import {renderDemo,demoAcoustics} from './demo-piano.js';
 import {scheduleMatter} from './matter.js';
 import {MACROS,DEFAULT_MACROS,NEUTRAL_MACROS,acousticParams,orbVisual,envelope,legacyMacros,YamahaLive,CreativeMidi,creativePerformance,yamahaVoice,nativeSettings,nativePerformance} from './macros.js';
+import {autoControllers,loadProfile} from './midi-profile.js';
 
 const $=id=>document.getElementById(id);
 const NATIVE=window.__PIANOBASIQUE_NATIVE__===true;
@@ -173,6 +174,8 @@ let livePCM=false,pcmGeneration=0,finishingPCM=false,openingUSB=false;
 let testingOutput=false,sinkUserSelected=false,showDry=false,ambience=null,ambienceLevel=.50,textureLoad=0,ambienceKind='off',ambienceEnabled=false,customBuffer=null,customName='',ambienceLoading=false,ambienceNotice='',captureQuality=null;
 let env=null, takeNative=null, connecting=false, pcmFinishTask=null,filePicker=false,deviceTimer=0;
 const native=new YamahaLive();
+// Seuls les contrôleurs mesurés sur le CLP-825 sont envoyés ; sans profil, pédales seulement.
+loadProfile().then(p=>native.allow(autoControllers(p))).catch(()=>{});
 const creative=new CreativeMidi((d,generated)=>{
   if(!native.active)return;
   try{if(native.play(d))recordEvent(d,generated);}

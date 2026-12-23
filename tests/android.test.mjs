@@ -119,7 +119,10 @@ assert.match(index, /api\.github\.com\/repos\/pierkiroule\/Pianobasique\/release
 assert.match(index, /if\(!NATIVE\)void findAndroidApk/, 'Bouton réservé à la version Web');
 assert.match(index, /localStorage\.setItem\('apk'/, 'Une requête par jour, cache local');
 
+const gradle = read('android/app/build.gradle.kts');
+assert.match(gradle, /"\*\.json"/, 'Profil Yamaha embarqué dans l’APK');
 const sw = read('sw.js');
+assert.match(sw, /yamaha-clp825-profile\.json/, 'Profil Yamaha précaché');
 assert.match(sw, /pianobasique-o-v24/, 'Cache PWA incrémenté');
 assert.match(sw, /\.\/native-bridge\.js/, 'Passerelle mise en cache');
 assert.match(index, /V24 · Tout reste local/, "Index et cache synchronisés");

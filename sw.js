@@ -1,5 +1,5 @@
 const CACHE='pianobasique-o-v24';
-const ASSETS=['./index.html','./native-bridge.js','./lutherie.js','./macros.js','./master-live.js','./demo-piano.js','./matter.js','./spatial.js','./live-pcm.js','./manifest.webmanifest','./icon.svg','./mechanics/SOURCES.md',...['rel28','rel52','rel76','pedalD1','pedalU1'].map(n=>'./mechanics/'+n+'.ogg'),...[24,36,48,60,72,84,96,108].map(n=>'./demo-samples/'+n+'.ogg')];
+const ASSETS=['./index.html','./native-bridge.js','./lutherie.js','./midi-profile.js','./yamaha-clp825-profile.json','./macros.js','./master-live.js','./demo-piano.js','./matter.js','./spatial.js','./live-pcm.js','./manifest.webmanifest','./icon.svg','./mechanics/SOURCES.md',...['rel28','rel52','rel76','pedalD1','pedalU1'].map(n=>'./mechanics/'+n+'.ogg'),...[24,36,48,60,72,84,96,108].map(n=>'./demo-samples/'+n+'.ogg')];
 self.addEventListener('install',e=>e.waitUntil((async()=>{
   const cache=await caches.open(CACHE);
   await cache.addAll(ASSETS.map(path=>new Request(new URL(path,self.registration.scope),{cache:'reload'})));

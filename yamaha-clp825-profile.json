@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "instrument": {
+    "make": "Yamaha",
+    "model": "Clavinova CLP-825",
+    "firmware": "1.02",
+    "ports": { "in": "Clavinova", "out": "Clavinova" },
+    "transport": "USB MIDI bidirectionnel",
+    "identityReply": "F0 7E 7F 06 02 43 00 43 53 1F 00 00 00 7F F7",
+    "activeSensingMs": 200,
+    "usbAudio": { "sampleRate": 48000, "bits": 16, "channels": 1 },
+    "keys": { "low": 21, "high": 108 }
+  },
+  "rules": {
+    "autoUse": ["verified"],
+    "neverAuto": ["read_only", "untested", "no_response"],
+    "voice": "La voix est choisie par l'utilisateur dans la vue. Le moteur ne la sélectionne jamais de lui-même.",
+    "sysEx": "Les fragments connus ne sont pas des messages complets : aucune injection sans message certifié et somme de contrôle.",
+    "probe": "Une commande untested ou no_response ne peut changer de statut que par un scan mesuré, jamais par supposition."
+  },
+  "controlChange": [
+    { "cc": 0, "function": "Bank Select MSB", "status": "untested", "probeSafe": true, "probeValue": 108, "default": 0, "evidence": "Fonctionne en jeu (banque 108), mais jamais isolé dans un test dédié." },
+    { "cc": 1, "function": "Modulation", "status": "untested", "probeSafe": true, "probeValue": 64, "default": 0 },
+    { "cc": 5, "function": "Portamento Time", "status": "untested", "probeSafe": true, "probeValue": 64, "default": 0 },
+    { "cc": 6, "function": "Data Entry MSB", "status": "untested", "probeSafe": false, "default": 0 },
+    { "cc": 7, "function": "Volume", "status": "read_only", "probeSafe": true, "probeValue": 80, "default": 100, "evidence": "Valeur native 100 lue ; écriture non démontrée." },
+    { "cc": 10, "function": "Panoramique", "status": "verified", "probeSafe": true, "probeValue": 40, "default": 64, "evidence": "64 → 40 → 64 (Acoustic Lab) : seul contrôleur dont l'effet est démontré." },
+    { "cc": 11, "function": "Expression", "status": "untested", "probeSafe": true, "probeValue": 80, "default": 127 },
+    { "cc": 19, "function": "Contrôleur non assigné", "status": "read_only", "probeSafe": false, "default": 0, "evidence": "Valeur 16 relevée en lecture, aucun effet connu." },
+    { "cc": 32, "function": "Bank Select LSB", "status": "untested", "probeSafe": true, "probeValue": 6, "default": 0 },
+    { "cc": 38, "function": "Data Entry LSB", "status": "untested", "probeSafe": false, "default": 0 },
+    { "cc": 64, "function": "Sustain", "status": "verified", "probeSafe": false, "default": 0, "evidence": "Pédale exploitée en jeu, demi-pédale transmise." },
+    { "cc": 66, "function": "Sostenuto", "status": "verified", "probeSafe": false, "default": 0, "evidence": "Pédale exploitée en jeu." },
+    { "cc": 67, "function": "Soft Pedal", "status": "no_response", "probeSafe": true, "probeValue": 127, "default": 0, "evidence": "Sans effet constaté sur le jeu local (Acoustic Lab V5). Peut agir sur les notes reçues : à mesurer en Local OFF." },
+    { "cc": 71, "function": "Résonance du filtre", "status": "untested", "probeSafe": true, "probeValue": 100, "default": 64 },
+    { "cc": 72, "function": "Release Time", "status": "untested", "probeSafe": true, "probeValue": 100, "default": 64 },
+    { "cc": 73, "function": "Attack Time", "status": "untested", "probeSafe": true, "probeValue": 100, "default": 64 },
+    { "cc": 74, "function": "Brightness", "status": "no_response", "probeSafe": true, "probeValue": 16, "default": 64, "evidence": "Sans effet constaté sur le jeu local (Acoustic Lab V5). Peut agir sur les notes reçues : à mesurer en Local OFF." },
+    { "cc": 91, "function": "Réverbération", "status": "untested", "probeSafe": true, "probeValue": 127, "default": 0, "evidence": "Le code historique envoyait CC91 : non confirmé, donc suspendu." },
+    { "cc": 93, "function": "Chorus", "status": "untested", "probeSafe": true, "probeValue": 127, "default": 0, "evidence": "Le code historique envoyait CC93 : non confirmé, donc suspendu." },
+    { "cc": 100, "function": "RPN LSB", "status": "untested", "probeSafe": false, "default": 127 },
+    { "cc": 101, "function": "RPN MSB", "status": "untested", "probeSafe": false, "default": 127 },
+    { "cc": 120, "function": "All Sound Off", "status": "untested", "probeSafe": false, "default": 0, "evidence": "Message de mode : jamais sondé, seulement utilisé en secours." },
+    { "cc": 121, "function": "Reset All Controllers", "status": "untested", "probeSafe": false, "default": 0, "evidence": "Message de mode : jamais sondé, seulement utilisé en secours." },
+    { "cc": 123, "function": "All Notes Off", "status": "untested", "probeSafe": false, "default": 0, "evidence": "Message de mode : jamais sondé, seulement utilisé en secours." }
+  ],
+  "systemExclusive": {
+    "communication": { "status": "verified", "evidence": "Transport SysEx bidirectionnel validé." },
+    "readWriteRestore": { "status": "verified", "evidence": "Lecture, écriture et restauration validées sur un paramètre." },
+    "identityReply": { "status": "verified", "evidence": "F0 7E 7F 06 02 43 00 43 53 1F 00 00 00 7F F7" },
+    "headerFamily": "F0 43 73 01 52 25 26 …",
+    "fragments": [
+      { "function": "VRM", "address": "02 02 00 01", "status": "read_only", "value": 1, "evidence": "Lecture positive ; écriture non démontrée." },
+      { "function": "Brillance", "address": "0C 00 0B 01", "status": "no_response" },
+      { "function": "Résonance des cordes", "address": "02 02 01 01", "status": "no_response" },
+      { "function": "Résonance des étouffoirs", "address": "02 02 02 01", "status": "no_response" },
+      { "function": "Environnement acoustique", "address": "02 02 03 01", "status": "no_response" }
+    ]
+  },
+  "nativeValues": {
+    "vrm": 1,
+    "tuning": 1103,
+    "reverb": 4,
+    "pan": 64,
+    "volume": 100
+  },
+  "unverified": [
+    "Grand Expression Modeling : contrôle non démontré",
+    "Sélection de voix par SysEx : non validée",
+    "Couvercle virtuel, courbe de toucher native, résonances : non validés"
+  ]
+}

@@ -143,6 +143,11 @@ suppression du retour audio wet est planifiée, module par module, dans [LUTHERI
 - Feutrage MIDI continu en CC74 avec hystérésis de la pédale douce, demi-pédale conservée, `note-on 0`
   normalisé en note-off, Active Sensing et notes hors clavier filtrés, notes bloquées impossibles.
 - Une seule morphose Original → O•°, interpolée sur les 88 touches ; aucun preset supplémentaire.
-- Le contrat MIDI ne change pas : mêmes contrôleurs, aucune commande propriétaire, aucun SysEx.
+- Le contrat MIDI ne change pas : aucune commande propriétaire, aucun SysEx.
+- `yamaha-clp825-profile.json` centralise la cartographie du CLP-825 avec quatre statuts
+  (`verified`, `read_only`, `untested`, `no_response`). Le moteur n'utilise automatiquement que
+  `verified` : brillance (CC74) et pédale douce (CC67), mesurées sans effet en local, ne sont plus
+  envoyées ; la réverbération (CC91) et le chorus (CC93) attendent un scan mesuré (`midi-scan.js`).
+- Sans profil disponible, le moteur retombe sur les pédales seules : aucune dégradation du jeu.
 - Cache PWA v24. `tests/lutherie.test.mjs` couvre les 88 touches et les 127 vélocités. La latence et
   le rendu du toucher restent à valider sur le CLP-825 physique.

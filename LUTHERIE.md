@@ -3,27 +3,69 @@
 Le Yamaha produit le son. Pianobasique sculpte le jeu. Ce document fixe ce qui est acquis, ce qui
 vient d'être livré, ce qui doit disparaître et ce qui reste à confirmer sur un CLP-825 physique.
 
-## 1. Audit : ce qui existait déjà
+## 1. Cartographie MIDI du CLP-825 : le référentiel
 
-Rien n'a été réinventé. L'historique V11→V23 du `README.md` et le code donnaient déjà les réponses
-suivantes, qui servent de base à la refonte.
+La cartographie expérimentale (Acoustic Lab V1–V6, firmware 1.02) est désormais un fichier de
+référence : `yamaha-clp825-profile.json`. Chaque commande y porte un statut, et le moteur n'utilise
+automatiquement que `verified`.
 
-| Acquis | Où c'est prouvé | Conséquence |
+| Statut | Signification | Utilisable par le moteur seul |
 |---|---|---|
-| Commandes Yamaha validées sur le piano | `README.md` § « MIDI Yamaha », `yamahaVoice()` et `YamahaLive` dans `macros.js` | Banque 108/0 (CFX) ou 108/6 (Bösendorfer), PC 0, CC122 Local OFF/ON, CC74 64→16, CC67, pédales 64/66/67. Ce sont les seuls messages autorisés. |
-| Aucun SysEx | `index.html` `requestMIDIAccess({sysex:false})`, `native-bridge.js` `sysexEnabled:false` | Les précédentes campagnes SysEx n'ont laissé aucune adresse propriétaire validée. Le dépôt n'en contient aucune et n'en inventera pas. |
-| VRM et Grand Expression Modeling préservés | aucune commande ne touche la voix ni les paramètres de résonance | Ils restent intacts parce qu'on n'y touche pas. On ne prétend pas piloter leurs paramètres internes. |
-| Voix jamais modifiée par le moteur | `yamahaVoice()` n'est appelée qu'au démarrage, avec la voix choisie dans la vue | Le choix Bösendorfer/CFX reste une décision de l'utilisateur. |
-| Pas de double déclenchement | Local OFF (CC122=0) + anti-écho de 4 ms dans `YamahaLive.accepts()` | Le clavier n'émet plus localement, et l'écho de nos propres trames est filtré. |
-| Pas de note bloquée | `YamahaLive.notes` + `stop()` qui envoie les note-off, CC123/120 puis Local ON | Vérifié par `tests/macros.test.mjs`. |
-| Active Sensing filtré | `d[0] >= 240` rejeté avant tout traitement | 0xFE, horloge et SysEx n'atteignent jamais le piano. |
-| Studio et démo autonomes | `master-live.js`, `demo-piano.js`, `demo-samples/`, mastering WAV 24 bits | À préserver intégralement : ce sont les ressources acoustiques du hors-temps-réel. |
-| Mécaniques réelles | `mechanics/*.ogg` Salamander Grand Piano, CC BY 3.0 | Banque conservée, jamais remplacée par du procédural. |
+| `verified` | effet démontré sur l'instrument | oui |
+| `read_only` | lecture confirmée, écriture non démontrée | non |
+| `untested` | jamais testé | non |
+| `no_response` | testé sans réponse ou sans effet observable | non |
 
-Les expérimentations « Acoustic Lab » ne sont pas conservées ailleurs que dans cet historique : le
-dépôt ne contient ni dossier de mesures, ni script SysEx, ni relevé de paramètres propriétaires. La
-seule conclusion exploitable est celle du README, déjà citée : le piano répond au MIDI standard
-listé ci-dessus, pas aux adresses expérimentales.
+### Ce qui est réellement pilotable aujourd'hui
+
+| Commande | Statut | Conséquence sur le produit |
+|---|---|---|
+| CC10 panoramique (64 → 40 → 64) | `verified` | seul contrôleur de timbre démontré, sert aussi de contrôle du scan |
+| CC64 / CC66 pédales | `verified` | transmises avec leurs valeurs intermédiaires |
+| CC74 brillance | `no_response` | **suspendu** : plus envoyé automatiquement |
+| CC67 pédale douce | `no_response` | **suspendu** : plus envoyé automatiquement |
+| CC7 volume, CC19 | `read_only` | lus, jamais écrits |
+| CC91 réverbération, CC93 chorus | `untested` | jamais envoyés tant que le scan ne les a pas mesurés |
+| CC71/72/73, CC1, CC11, RPN | `untested` | idem |
+| CC120/121/123 | `untested`, non sondables | réservés au secours |
+| SysEx VRM `02 02 00 01` | `read_only` | lecture positive, écriture non démontrée |
+| SysEx brillance `0C 00 0B 01`, résonances, environnement | `no_response` | aucune injection |
+| VRM, Grand Expression | non adressés | préservés parce qu'on n'y touche pas |
+
+Deux conséquences assumées :
+
+1. **Le feutrage ne passe plus par CC74/CC67.** Les tests V5 ne leur ont trouvé aucun effet sur le
+   jeu local, et rien ne prouve encore qu'ils agissent sur les notes reçues. Le feutre audible est
+   donc obtenu par la courbe de vélocité — notre propre sortie MIDI, toujours effective — et par la
+   voix choisie par l'utilisateur. Le jour où un scan les valide, le moteur les reprend, sans
+   changement de code.
+2. **Le profil est la seule source de vérité.** `midi-profile.js` refuse un profil incohérent
+   (statut inconnu, doublon, clavier autre que 21…108) et ne rend utilisables que les commandes
+   `verified`.
+
+### Ce qu'un scan doit trancher
+
+`midi-scan.js` sonde les commandes `untested` et `no_response` marquées `probeSafe`. Le protocole :
+
+1. Local OFF, capture USB active, pièce silencieuse, casque sur le piano.
+2. Le contrôle CC10 passe **en premier** : s'il ne produit aucune variation mesurable, la chaîne de
+   mesure est fautive et le scan s'arrête sans condamner les autres commandes.
+3. Pour chaque contrôleur : valeur par défaut, note de référence, puis valeur de test, note, puis
+   restauration de la valeur par défaut.
+4. Verdict sur trois mesures — centroïde spectral (±3 %), niveau (±1 dB), balance (±0,06). Un seul
+   dépassement suffit à déclarer l'effet.
+5. Le résultat met à jour le statut et l'évidence ; le fichier n'est modifié dans le dépôt qu'après
+   une exécution sur le piano.
+
+Aucun message de mode (CC120/121/123) n'est sondé, et aucun fragment SysEx n'est envoyé : ils ne
+sont pas des messages complets certifiés.
+
+### Conflit à trancher sur le piano
+
+La cartographie marque Bank Select (CC0/CC32) et Program Change comme « à confirmer », alors que le
+`README.md` les décrit comme éprouvés et que le code en dépend pour le choix Bösendorfer / CFX. Le
+moteur continue de les envoyer parce que **c'est la voix choisie par l'utilisateur**, jamais une
+décision automatique de la lutherie. À vérifier au prochain essai, puis à statuer dans le profil.
 
 ## 2. Ce qui est livré : `lutherie.js`
 
@@ -92,6 +134,9 @@ Points de vigilance avant de toucher au code :
 | Critère | Automatisé | Physique (CLP-825) |
 |---|---|---|
 | 88 notes transmises | `lutherie.test.mjs` (plage, bornes) | à confirmer, note par note |
+| CC non validés jamais envoyés | `macros.test.mjs`, `profile.test.mjs` | oui, à l'écoute |
+| Aucune commande au-delà de `verified` | `profile.test.mjs` | oui |
+| Scan : contrôle, verdicts, restauration | `profile.test.mjs` (piano simulé) | oui, exécution réelle |
 | Note On/Off, polyphonie, notes bloquées | `lutherie.test.mjs`, `macros.test.mjs` | oui |
 | Pédales 64/66/67 et demi-pédale | `lutherie.test.mjs` | oui, oreille |
 | Active Sensing filtré | `lutherie.test.mjs` | non nécessaire |

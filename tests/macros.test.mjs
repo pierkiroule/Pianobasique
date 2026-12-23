@@ -93,15 +93,21 @@ assert.ok(nativeVelocity(100,1)<100);
 let now=0;
 const sent=[],out={state:'connected',send:d=>sent.push([...d])},bridge=new YamahaLive(()=>now);
 bridge.start(out,'bosendorfer',0,0,p50);
-assert.deepEqual(sent,[[176,0,108],[176,32,6],[192,0],[176,122,0],[176,74,40],[176,67,0]]);
-bridge.set(p50);assert.equal(sent.length,6,'Pas de CC redondant');
+// CC74/CC67 étaient mesurés sans effet sur le CLP-825 : rien ne part sans scan.
+assert.deepEqual(sent,[[176,0,108],[176,32,6],[192,0],[176,122,0]],'Aucun contrôleur non validé');
+bridge.set(p50);assert.equal(sent.length,4,'Pas de CC redondant');
+assert.deepEqual([...bridge.allow([74,67])].sort((a,b)=>a-b),[64,66,67,74],'Capacités mesurées');
+bridge.set(p50);assert.deepEqual(sent.slice(-2),[[176,74,40],[176,67,0]],'Contrôleurs validés rétablis');
+bridge.allow([]);
 now=10;bridge.receive([144,60,90]);
 // The live path and the exported take share the lutherie law, so they cannot drift.
 assert.deepEqual(sent.at(-1),[144,60,velocity(90,engineState(p50.macros),60,engineState(p50.macros).variation,0)]);
 assert.equal(bridge.receive(sent.at(-1)),false,'Écho immédiat filtré');
 now=20;bridge.receive([176,64,127]);assert.deepEqual(sent.at(-1),[176,64,127]);
 now=30;bridge.receive([176,66,127]);assert.deepEqual(sent.at(-1),[176,66,127]);
+bridge.allow([74,67]);
 bridge.set(p100);assert.deepEqual(sent.slice(-2),[[176,74,16],[176,67,127]]);
+bridge.allow([]);
 bridge.receive([176,10,0]);assert.ok(!sent.some(d=>d[0]===176&&d[1]===10));
 assert.equal(bridge.stop(),true);assert.ok(sent.some(d=>d[0]===128&&d[1]===60));assert.deepEqual(sent.at(-1),[176,122,127]);
 bridge.start(out,'cfx',0,1,p50);out.state='disconnected';assert.equal(bridge.stop(),false);assert.equal(bridge.needsLocalOn,true);

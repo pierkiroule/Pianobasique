@@ -80,7 +80,7 @@ dependencies {
 // The Android edition shares the PWA sources: one UI, one set of macros, no duplication.
 val syncWeb by tasks.registering(Sync::class) {
     from(repositoryRoot) {
-        include("index.html", "*.js", "manifest.webmanifest", "icon.svg")
+        include("index.html", "*.js", "*.json", "manifest.webmanifest", "icon.svg")
         include("demo-samples/**", "mechanics/**")
         exclude("sw.js")
     }
