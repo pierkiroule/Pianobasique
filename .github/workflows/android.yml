@@ -54,7 +54,7 @@ jobs:
 
       - name: Tests unitaires du moteur
         # The reference fixture is produced from the published PWA sources before the tests.
-        run: node tests/v22-reference.mjs && node tests/v22.test.mjs && gradle -p android :app:testDebugUnitTest --console=plain
+        run: node tests/lutherie.test.mjs && node tests/v22-reference.mjs && node tests/v22.test.mjs && gradle -p android :app:testDebugUnitTest --console=plain
 
       - name: Compilation de l'APK
         env:

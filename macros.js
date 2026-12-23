@@ -1,3 +1,5 @@
+import {accept, engineState, feltControls, PEDAL_CCS, velocity} from './lutherie.js';
+
 // Seven macros -> one coherent acoustic state. Audio only: no voice change, no extra instrument.
 export const MACROS = [
   {id: 'felt', name: 'Feutre', hint: 'Attaque douce, aigus adoucis'},
@@ -112,26 +114,30 @@ export function yamahaVoice(voice = 'bosendorfer', ch = 0) {
 }
 export function nativeSettings(params) {
   const f = clamp(params.macros.felt * params.intensity, 0, 1);
-  return {felt:f, softness:(params.macros.touch??.35)*params.intensity, brightness:Math.round(64-48*f), soft:f>=.6?127:0};
+  const controls = feltControls({felt: f}, null);
+  return {felt:f, softness:(params.macros.touch??.35)*params.intensity, brightness:controls.brightness, soft:controls.soft};
 }
+// Kept as the public name used by the view and the offline render; the law itself
+// lives in lutherie.js so live and export can never drift apart.
 export function nativeVelocity(v, felt, softness = .35) {
   const f=clamp(felt,0,1)*clamp(softness,0,1);
-  return Math.max(1,Math.min(127,Math.round(v*Math.pow(v/127,.3*f+.40*clamp(softness,0,1))*(1-.18*f))));
+  return velocity(v, {felt:f, touch:softness}, 64, 0);
 }
 export function nativePerformance(events, config) {
   const ch=config.channel, source=config.source, state=nativeSettings(config.params);
+  const engine=engineState(config.params.macros||config.params);
   return events.flatMap(e=>{
     const d=e.d,t=d[0]&240;
     if((d[0]&15)!==source)return [];
-    if(t===144&&d[2]>0)return [{t:e.t,d:[144|ch,d[1],nativeVelocity(d[2],state.felt,state.softness)]}];
+    if(t===144&&d[2]>0)return [{t:e.t,d:[144|ch,d[1],velocity(d[2],engine,d[1],0)]}];
     if(t===128||(t===144&&!d[2]))return [{t:e.t,d:[128|ch,d[1],0]}];
-    if(t===176&&[64,66,67].includes(d[1]))return [{t:e.t,d:[176|ch,d[1],d[1]===67?Math.max(d[2],state.soft):d[2]]}];
+    if(t===176&&PEDAL_CCS.includes(d[1]))return [{t:e.t,d:[176|ch,d[1],d[1]===67?Math.max(d[2],state.soft):d[2]]}];
     return [];
   });
 }
 export class YamahaLive {
   constructor(now=()=>performance.now()){
-    this.now=now;this.output=null;this.active=false;this.needsLocalOn=false;this.notes=new Set();this.echo=new Map();this.last=new Map();this.physicalSoft=0;
+    this.now=now;this.output=null;this.active=false;this.needsLocalOn=false;this.notes=new Set();this.echo=new Map();this.last=new Map();this.physicalSoft=0;this.engine=null;this.attacks=0;
   }
   send(data,echo=false){
     if(this.output?.state!=='connected')throw Error('Sortie MIDI Yamaha indisponible.');
@@ -148,7 +154,7 @@ export class YamahaLive {
     if(!Number.isInteger(source)||source<0||source>15)throw Error('Canal source invalide.');
     const bank=yamahaVoice(voice,channel);
     this.output=out;this.voice=voice;this.source=source;this.channel=channel;
-    this.last.clear();this.echo.clear();this.notes.clear();this.physicalSoft=0;
+    this.last.clear();this.echo.clear();this.notes.clear();this.physicalSoft=0;this.attacks=0;
     try{
       bank.forEach(d=>this.send(d));
       this.needsLocalOn=true;this.cc(122,0,0);
@@ -157,28 +163,30 @@ export class YamahaLive {
   }
   set(params){
     this.state=nativeSettings(params);
+    this.engine=engineState(params.macros||params);
     if(!this.active)return;
     this.cc(74,this.state.brightness,this.channel,true);
     this.cc(67,Math.max(this.physicalSoft,this.state.soft),this.channel,true);
   }
   accepts(d){
-    if(!this.active||d.length!==3||d[0]>=240||(d[0]&15)!==this.source)return false;
-    const t=d[0]&240,key=d.join(','),when=this.echo.get(key);
+    if(!this.active||!accept(d,this.source))return false;
+    const key=d.join(','),when=this.echo.get(key);
     if(when!==undefined&&this.now()-when<4){this.echo.delete(key);return false;}
-    return t===144||t===128||(t===176&&[64,66,67].includes(d[1]));
+    return true;
   }
   receive(d){return this.accepts(d)&&this.play(d);}
   play(d){
     if(!this.active)return false;
     const t=d[0]&240;
     if(t===144&&d[2]>0){
-      this.send([144|this.channel,d[1],nativeVelocity(d[2],this.state.felt,this.state.softness)],true);this.notes.add(d[1]);return true;
+      const engine=this.engine||{felt:this.state.felt,touch:this.state.softness,variation:0};
+      this.send([144|this.channel,d[1],velocity(d[2],engine,d[1],engine.variation,this.attacks++)],true);this.notes.add(d[1]);return true;
     }
     if(t===128||(t===144&&!d[2])){
       if(this.notes.delete(d[1]))this.send([128|this.channel,d[1],0],true);
       return true;
     }
-    if(t===176&&[64,66,67].includes(d[1])){
+    if(t===176&&PEDAL_CCS.includes(d[1])){
       if(d[1]===67){this.physicalSoft=d[2];this.cc(67,Math.max(d[2],this.state.soft),this.channel,true);}
       else this.cc(d[1],d[2]);
       return true;

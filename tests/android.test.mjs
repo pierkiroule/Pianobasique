@@ -120,9 +120,9 @@ assert.match(index, /if\(!NATIVE\)void findAndroidApk/, 'Bouton réservé à la 
 assert.match(index, /localStorage\.setItem\('apk'/, 'Une requête par jour, cache local');
 
 const sw = read('sw.js');
-assert.match(sw, /pianobasique-o-v23/, 'Cache PWA incrémenté');
+assert.match(sw, /pianobasique-o-v24/, 'Cache PWA incrémenté');
 assert.match(sw, /\.\/native-bridge\.js/, 'Passerelle mise en cache');
-assert.match(index, /V23 · Tout reste local/, 'Index et cache synchronisés');
+assert.match(index, /V24 · Tout reste local/, "Index et cache synchronisés");
 
 const workflow = read('.github/workflows/android.yml');
 assert.match(workflow, /assembleRelease/, 'APK de release compilé');

@@ -32,7 +32,8 @@ assert.match(html,/demoAcoustics\(source,events,\{space:'natural',params/,'Trait
 const sw=readFileSync(new URL('../sw.js',import.meta.url),'utf8');
 assert.match(sw,/demo-samples/);
 assert.match(sw,/macros\.js/);
-assert.match(sw,/pianobasique-o-v23/,'Cache PWA versionné');
+assert.match(sw,/pianobasique-o-v24/,"Cache PWA versionné");
+assert.match(sw,/lutherie\.js/,"Lutherie mise en cache");
 assert.match(code,/OfflineAudioContext/);
 assert.match(code,/virtualMics/);
 assert.match(code,/dryCut/,'Le feutre agit aussi sur la démo hors ligne');

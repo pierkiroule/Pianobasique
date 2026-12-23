@@ -47,7 +47,7 @@ assert.equal(Buffer.from(midi.slice(14,18)).toString(),'MTrk');
 assert.equal(new DataView(midi.buffer).getUint32(18),midi.length-22,'Taille de piste cohérente');
 assert.ok(!midi.some((b,i)=>i>21&&(b&240)===192),'Aucun Program Change dans le MIDI exporté');
 
-const mac=await import('data:text/javascript;base64,'+Buffer.from(readFileSync(new URL('../macros.js',import.meta.url),'utf8')).toString('base64'));
+const mac=await import(new URL('../macros.js',import.meta.url).href+'?t='+Date.now());
 const {acousticParams,midiCc}=mac;
 const p=acousticParams({felt:40,warmth:60,mechanics:30,resonance:50,space:50,intensity:100});
 const msgs=midiCc(p);

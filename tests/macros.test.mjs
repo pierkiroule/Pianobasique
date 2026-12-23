@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-const src=readFileSync(new URL('../macros.js',import.meta.url),'utf8');
-const m=await import('data:text/javascript;base64,'+Buffer.from(src).toString('base64'));
+// macros.js now imports lutherie.js, which a data: URL cannot resolve.
+const m=await import(new URL('../macros.js',import.meta.url).href+'?t='+Date.now());
 const {MACROS,DEFAULT_MACROS,NEUTRAL_MACROS,normalizeMacros,acousticParams,midiCc,MIDI_CC_RESET,orbVisual,envelope,legacyMacros}=m;
+const {engineState,velocity}=await import('../lutherie.js');
 
 assert.deepEqual(MACROS.map(x=>x.id),['felt','touch','warmth','mechanics','resonance','space','intensity']);
 assert.equal(DEFAULT_MACROS.intensity,100,'Intensité 100 % par défaut');
@@ -94,7 +95,9 @@ const sent=[],out={state:'connected',send:d=>sent.push([...d])},bridge=new Yamah
 bridge.start(out,'bosendorfer',0,0,p50);
 assert.deepEqual(sent,[[176,0,108],[176,32,6],[192,0],[176,122,0],[176,74,40],[176,67,0]]);
 bridge.set(p50);assert.equal(sent.length,6,'Pas de CC redondant');
-now=10;bridge.receive([144,60,90]);assert.deepEqual(sent.at(-1),[144,60,nativeVelocity(90,.5)]);
+now=10;bridge.receive([144,60,90]);
+// The live path and the exported take share the lutherie law, so they cannot drift.
+assert.deepEqual(sent.at(-1),[144,60,velocity(90,engineState(p50.macros),60,engineState(p50.macros).variation,0)]);
 assert.equal(bridge.receive(sent.at(-1)),false,'Écho immédiat filtré');
 now=20;bridge.receive([176,64,127]);assert.deepEqual(sent.at(-1),[176,64,127]);
 now=30;bridge.receive([176,66,127]);assert.deepEqual(sent.at(-1),[176,66,127]);
@@ -104,7 +107,7 @@ assert.equal(bridge.stop(),true);assert.ok(sent.some(d=>d[0]===128&&d[1]===60));
 bridge.start(out,'cfx',0,1,p50);out.state='disconnected';assert.equal(bridge.stop(),false);assert.equal(bridge.needsLocalOn,true);
 out.state='connected';assert.equal(bridge.stop(),true);assert.deepEqual(sent.at(-1),[176,122,127]);
 const replay=nativePerformance([{t:0,d:[144,60,90]},{t:100,d:[176,66,127]},{t:200,d:[128,60,0]},{t:300,d:[176,10,0]}],{source:0,channel:1,params:p100});
-assert.deepEqual(replay,[{t:0,d:[145,60,nativeVelocity(90,1)]},{t:100,d:[177,66,127]},{t:200,d:[129,60,0]}]);
+assert.deepEqual(replay,[{t:0,d:[145,60,velocity(90,engineState(p100.macros),60,0)]},{t:100,d:[177,66,127]},{t:200,d:[129,60,0]}]);
 console.log('Yamaha Live : banques, stéréo sans CC10, feutre, pédales, échos, restauration et relecture : OK');
 
 const chord=[{t:0,d:[144,60,90]},{t:10,d:[144,64,80]},{t:20,d:[144,67,80]},{t:1200,d:[128,60,0]},{t:1201,d:[128,64,0]},{t:1202,d:[128,67,0]}];

@@ -129,3 +129,20 @@ Le worker précharge la nouvelle version sans réutiliser le cache HTTP, vérifi
 Limites assumées : cette édition n'a pas encore été validée sur un CLP-825 physique ; l'import de
 texture personnalisée reste réservé à la version Web ; le routage de sortie dépend d'Android et du
 CLP. Miracast, Bluetooth et les interfaces Android Auto ne sont jamais utilisés comme entrée.
+
+## V24 — Native Lutherie Engine
+
+Le Yamaha produit le son, l'application sculpte le jeu. Cette étape livre le moteur MIDI ; la
+suppression du retour audio wet est planifiée, module par module, dans [LUTHERIE.md](LUTHERIE.md).
+
+- Nouveau module `lutherie.js`, partagé par le live, le rejeu d'une prise et le rendu hors ligne,
+  donc sans divergence entre ce qu'on entend et ce qu'on exporte.
+- Courbe de vélocité identique à la référence éprouvée à Toucher 35 %, puis équilibre des registres,
+  micro-variations déterministes (±1,5 unité) et plancher à 1 : le pianissimo reste audible, le
+  fortissimo reste à 127 sans feutre.
+- Feutrage MIDI continu en CC74 avec hystérésis de la pédale douce, demi-pédale conservée, `note-on 0`
+  normalisé en note-off, Active Sensing et notes hors clavier filtrés, notes bloquées impossibles.
+- Une seule morphose Original → O•°, interpolée sur les 88 touches ; aucun preset supplémentaire.
+- Le contrat MIDI ne change pas : mêmes contrôleurs, aucune commande propriétaire, aucun SysEx.
+- Cache PWA v24. `tests/lutherie.test.mjs` couvre les 88 touches et les 127 vélocités. La latence et
+  le rendu du toucher restent à valider sur le CLP-825 physique.
