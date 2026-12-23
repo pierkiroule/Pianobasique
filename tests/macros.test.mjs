@@ -188,3 +188,34 @@ const unrelated=connectHarness([makeAccess([makePort('x','USB MIDI')],[makePort(
 await unrelated.connect();
 assert.equal(unrelated.starts.length,0,'Ne jamais désactiver Local Control sur un appareil non identifié');
 console.log('Web MIDI Android : nouvelle tentative, ports tardifs, ambiguïté, sortie manquante et fabricant : OK');
+
+// Chrome's native timers can throw if invoked as methods on a CreativeMidi instance.
+let timerSeq=0;
+const pendingTimers=new Map();
+const strictTimer=(function(fn,ms){assert.equal(this,undefined,'Timer called without a foreign receiver');pendingTimers.set(++timerSeq,fn);return timerSeq;});
+const strictClear=(function(id){assert.equal(this,undefined,'Clear timer called without a foreign receiver');pendingTimers.delete(id);});
+const fxWithNativeTimers=new m.CreativeMidi(()=>{}, {later:strictTimer,cancel:strictClear,now:()=>0});
+fxWithNativeTimers.configure({particles:'halo'});
+fxWithNativeTimers.handle([144,60,90]);
+assert.equal(pendingTimers.size,1);
+fxWithNativeTimers.reset();
+assert.equal(pendingTimers.size,0);
+
+const safeMap=makeAccess([makePort('i','Clavinova')],[makePort('o','Clavinova')]);
+safeMap.inputs.values=()=>{throw new TypeError('Illegal invocation');};
+safeMap.outputs.values=()=>{throw new TypeError('Illegal invocation');};
+let opened=false,attached=false;
+safeMap.inputs.get('i').open=async()=>{opened=true;};
+safeMap.inputs.get('i').addEventListener=(type,listener)=>{assert.equal(type,'midimessage');assert.equal(opened,true);attached=true;};
+const branded=connectHarness([safeMap]);
+await branded.connect();
+assert.equal(attached,true,'Listen after explicit open');
+assert.equal(branded.starts.length,1,'No values iterator required');
+
+const broken=makeAccess([makePort('i','Clavinova')],[makePort('o','Clavinova')]);
+broken.outputs.get('o').open=async()=>{throw new TypeError('Illegal invocation');};
+const fail=connectHarness([broken]);
+await fail.connect();
+assert.match(fail.errors[0],/Ouverture MIDI sortie : Illegal invocation/);
+assert.equal(fail.starts.length,0,'Never turn Local Control off on failed port open');
+console.log('Android V20 : native timer receiver, MIDI maplike, explicit open and error stage : OK');
