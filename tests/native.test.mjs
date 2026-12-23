@@ -47,9 +47,10 @@ function stub(overrides = {}) {
       return '{}';
     },
     midiSend: (csv, ms) => calls.push(['send', csv, ms]),
+    midiClear: () => calls.push(['clear']),
     midiPanic: () => calls.push(['panic']),
-    start: () => {
-      calls.push(['start']);
+    start: (id, sink) => {
+      calls.push(['start', id, sink]);
       return JSON.stringify({input: 'Yamaha CLP-825 · USB', output: 'Sortie USB', rate: 48_000, frames: 256, latency: 5.3});
     },
     stop: () => calls.push(['stop']),
@@ -128,6 +129,7 @@ const live = new android.NativeLive(() => {});
 assert.equal(live.active, false);
 await live.open('7', '9');
 assert.equal(live.active, true);
+assert.ok(calls.some(c => c[0] === 'start' && c[1] === '7' && c[2] === '9'));
 assert.equal(live.outputLabel, 'Sortie USB');
 live.setParams({wet: 0.2, seconds: 2});
 assert.ok(calls.some(([name]) => name === 'params'), 'Macros transmises au moteur natif');
@@ -162,7 +164,7 @@ assert.equal(guardedLive.scanning, false);
 const job = android.PianoCapture(
   [{t: 0, d: [144, 60, 90]}, {t: 500, d: [128, 60, 0]}],
   outPort,
-  {nativeTake: null}
+  {nativeTake: null, inputId: '7', outputId: '9'}
 );
 const captured = await job.promise;
 assert.equal(captured.sampleRate, 48_000);

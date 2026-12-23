@@ -47,10 +47,10 @@ class MidiHub(context: Context, private val emit: (String) -> Unit) {
         val outputs = JSONArray()
         for (info in manager?.devices.orEmpty()) {
             val name = label(info)
-            if (info.inputPortCount > 0) {
+            if (info.outputPortCount > 0) {
                 inputs.put(JSONObject().put("id", info.id.toString()).put("name", "$name · entrée"))
             }
-            if (info.outputPortCount > 0) {
+            if (info.inputPortCount > 0) {
                 outputs.put(JSONObject().put("id", info.id.toString()).put("name", "$name · sortie"))
             }
         }
@@ -60,9 +60,9 @@ class MidiHub(context: Context, private val emit: (String) -> Unit) {
     fun open(inputId: String, outputId: String): String {
         val midiManager = manager ?: throw IllegalStateException("MIDI non disponible sur cet appareil.")
         closePorts()
-        val inputInfo = midiManager.devices.firstOrNull { it.id.toString() == inputId && it.inputPortCount > 0 }
+        val inputInfo = midiManager.devices.firstOrNull { it.id.toString() == inputId && it.outputPortCount > 0 }
             ?: throw IllegalStateException("Entrée MIDI introuvable. Rebranche le câble USB.")
-        val outputInfo = midiManager.devices.firstOrNull { it.id.toString() == outputId && it.outputPortCount > 0 }
+        val outputInfo = midiManager.devices.firstOrNull { it.id.toString() == outputId && it.inputPortCount > 0 }
         wantedInput = label(inputInfo)
         wantedOutput = outputInfo?.let { label(it) } ?: ""
 
@@ -80,10 +80,12 @@ class MidiHub(context: Context, private val emit: (String) -> Unit) {
             }
         }
         incoming = inputDevice?.openOutputPort(0)?.also { it.connect(receiver) }
+            ?: throw IllegalStateException("Port MIDI entrant indisponible.")
 
         if (outputInfo != null) {
-            outputDevice = openDevice(midiManager, outputInfo)
+            outputDevice = if (inputInfo.id == outputInfo.id) inputDevice else openDevice(midiManager, outputInfo)
             outgoing = outputDevice?.openInputPort(0)
+                ?: throw IllegalStateException("Port MIDI sortant indisponible.")
         }
         return JSONObject()
             .put("input", JSONObject().put("id", inputId).put("name", wantedInput))
@@ -119,7 +121,10 @@ class MidiHub(context: Context, private val emit: (String) -> Unit) {
         port.send(bytes, 0, bytes.size, timestamp)
     }
 
+    fun clear() { runCatching { outgoing?.flush() } }
+
     fun panic() {
+        clear()
         val port = outgoing ?: return
         for (channel in 0..15) {
             for (controller in intArrayOf(64, 66, 67, 123, 120)) {
@@ -129,10 +134,12 @@ class MidiHub(context: Context, private val emit: (String) -> Unit) {
     }
 
     fun closePorts() {
+        panic()
+        runCatching { outgoing?.send(byteArrayOf(176.toByte(), 122, 127), 0, 3, 0L) }
         runCatching { incoming?.close() }
         runCatching { outgoing?.close() }
         runCatching { inputDevice?.close() }
-        runCatching { outputDevice?.close() }
+        if (outputDevice !== inputDevice) runCatching { outputDevice?.close() }
         incoming = null
         outgoing = null
         inputDevice = null
@@ -147,15 +154,6 @@ class MidiHub(context: Context, private val emit: (String) -> Unit) {
 
     private fun notifyDevices() {
         emit(JSONObject().put("type", "devices").put("midi", devicesJson()).toString())
-        if (wantedInput.isNotEmpty() && incoming == null) {
-            Thread({
-                val input = manager?.devices?.firstOrNull { label(it) == wantedInput && it.inputPortCount > 0 }
-                val output = manager?.devices?.firstOrNull { label(it) == wantedOutput && it.outputPortCount > 0 }
-                if (input != null) {
-                    runCatching { open(input.id.toString(), output?.id?.toString() ?: "") }
-                }
-                runCatching { emit(JSONObject().put("type", "devices").put("midi", devicesJson()).toString()) }
-            }, "piano-midi-reopen").start()
-        }
+
     }
 }

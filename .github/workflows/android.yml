@@ -69,6 +69,18 @@ jobs:
           path: android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
+      - name: APK bêta de la PR
+        if: github.ref == 'refs/heads/android-native'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-native-beta
+          name: PianoBasique Android · bêta de test
+          body: |
+            APK de test de la branche android-native (${{ github.sha }}).
+            Non validé sur piano physique. La PWA publiée reste inchangée.
+          prerelease: true
+          files: android/app/build/outputs/apk/release/*.apk
+
       - name: Release continue
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2

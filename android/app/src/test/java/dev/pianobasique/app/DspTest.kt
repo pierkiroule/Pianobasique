@@ -74,6 +74,18 @@ class DspTest {
         assertTrue("niveau mesuré", feedbackGuard.returnDb > -40f)
     }
 
+    @Test
+    fun `probe phase is independent and feedback remains latched after silence`() {
+        val guard = FeedbackGuard(48_000)
+        repeat(48_000 / 4) {
+            val probe = guard.probe()
+            guard.feed(probe, probe)
+        }
+        repeat(48_000 / 4) { guard.feed(0f, 0f) }
+        guard.finish(-90f)
+        assertTrue(guard.sustained)
+    }
+
     private fun feedTone(guard: FeedbackGuard, amplitude: Float, windows: Int) {
         val frames = 48_000 / 20 * windows
         for (frame in 0 until frames) {

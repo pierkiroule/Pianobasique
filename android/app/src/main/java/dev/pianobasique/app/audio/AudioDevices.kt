@@ -28,7 +28,8 @@ object AudioDevices {
         val usb = type == AudioDeviceInfo.TYPE_USB_DEVICE ||
             type == AudioDeviceInfo.TYPE_USB_HEADSET ||
             type == AudioDeviceInfo.TYPE_USB_ACCESSORY
-        val microphone = type == AudioDeviceInfo.TYPE_BUILTIN_MIC ||
+        val microphone = type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+            type == AudioDeviceInfo.TYPE_BUILTIN_MIC ||
             type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
             type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
             type == AudioDeviceInfo.TYPE_TELEPHONY

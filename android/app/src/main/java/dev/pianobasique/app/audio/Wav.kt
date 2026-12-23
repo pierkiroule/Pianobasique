@@ -10,13 +10,15 @@ class WavWriter(private val file: File, private val sampleRate: Int, private val
     private val out = RandomAccessFile(file, "rw")
     private val buffer = ByteBuffer.allocate(16_384).order(ByteOrder.LITTLE_ENDIAN)
     private var frames = 0L
+    private var closed = false
 
     init {
         out.setLength(0)
         writeHeader(0)
     }
 
-    fun write(interleaved: FloatArray, samples: Int) {
+    @Synchronized fun write(interleaved: FloatArray, samples: Int) {
+        if (closed) return
         var index = 0
         while (index < samples) {
             if (buffer.remaining() < 4) flush()
@@ -55,7 +57,9 @@ class WavWriter(private val file: File, private val sampleRate: Int, private val
         flush()
     }
 
-    override fun close() {
+    @Synchronized override fun close() {
+        if (closed) return
+        closed = true
         flush()
         writeHeader(frames * channels * 4)
         out.close()

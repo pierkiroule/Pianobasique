@@ -107,7 +107,7 @@
       call('midiSend', Array.from(data).join(','), relative);
     }
 
-    clear() {}
+    clear() { if (this.type === 'output') call('midiClear'); }
   }
 
   function refreshMidi(raw) {
@@ -233,15 +233,17 @@
       this.stream = { getAudioTracks: () => [{ muted: false, stop() {} }] };
     }
 
-    async open(id) {
+    async open(id, sink = '') {
       this.opening = true;
       try {
-        const info = JSON.parse(call('start', String(id), String(this.sink || '')));
+        const info = JSON.parse(call('start', String(id), String(sink || '')));
         this.active = true;
         this.opening = false;
         this.outputLabel = info.output || 'Sortie système';
+        this.inputLabel = info.input;
+        if (this.params) call('setParams', JSON.stringify(this.params));
         this.c = { state: 'running', currentTime: 0, resume: async () => {}, close: async () => {} };
-        this.report(`Capture USB · ${info.input} · ${info.rate} Hz · ${Math.round(info.latency)} ms`);
+        this.report(`Capture USB · ${info.input} · ${info.rate} Hz · tampons ~${Math.round(info.latency)} ms`);
         return info;
       } catch (error) {
         this.opening = false;
@@ -276,7 +278,7 @@
     }
 
     setAmbienceKind(kind, level) {
-      this.ambienceKind = kind === 'custom' ? 'vinyl' : kind || 'off';
+      this.ambienceKind = kind === 'custom' ? 'off' : kind || 'off';
       this.ambienceLevel = level;
       if (this.active) call('setAmbience', this.ambienceKind, level);
     }
@@ -287,7 +289,7 @@
 
     note(data, mechanics = true) {
       if (!this.active || !mechanics) return;
-      if ((data[0] & 0xf0) === 0x90 || (data[0] & 0xf0) === 0xb0) call('note', Array.from(data).join(','));
+      if ([0x80, 0x90, 0xb0].includes(data[0] & 0xf0)) call('note', Array.from(data).join(','));
     }
 
     mute() {
@@ -334,6 +336,7 @@
     meter() {
       if (!this.active) return { input: 0, output: 0, rms: 0 };
       const reading = JSON.parse(call('meter'));
+      if (!reading.running) { this.active = false; this.enabled = false; this.verified = false; }
       this.last = { rms: dbToLinear(reading.rms) };
       return { input: dbToLinear(reading.rms), output: dbToLinear(reading.out), rms: this.last.rms };
     }
@@ -382,6 +385,7 @@
     let cancelled = false;
     let timer = 0;
     let queue = 0;
+    let rejectPending;
     const panic = () => {
       const channels = new Set(events.map(event => event.d[0] & 15));
       for (const channel of channels) {
@@ -402,15 +406,19 @@
       cancelled = true;
       clearInterval(queue);
       clearTimeout(timer);
+      rejectPending?.(new Error('Rendu annulé.'));
+      try { out.clear(); } catch {}
       panic();
       try {
         call('stopCapture');
       } catch {}
     };
     const promise = (async () => {
-      if (!call('startCapture', Math.round(total))) throw new Error('Capture native impossible.');
+      if (!options.inputId) throw new Error('Entrée USB requise pour le rendu.');
+      call('start', String(options.inputId), String(options.outputId || ''));
       const base = performance.now() + 350;
       try {
+        if (!call('startCapture', Math.round(total + 700))) throw new Error('Capture native impossible.');
         if (options.nativeTake) {
           for (const data of options.voice(options.nativeTake.voice, options.nativeTake.channel)) out.send(data);
           const state = options.settings(options.nativeTake.params);
@@ -419,6 +427,7 @@
         }
         let cursor = 0;
         await new Promise((resolve, reject) => {
+          rejectPending = reject;
           queue = setInterval(() => {
             if (cancelled) return reject(new Error('Rendu annulé.'));
             try {
@@ -439,7 +448,10 @@
       } finally {
         clearInterval(queue);
         clearTimeout(timer);
+        rejectPending = null;
+        try { out.clear(); } catch {}
         panic();
+        try { call('stopCapture'); } finally { call('stop'); }
       }
     })();
     return { promise, cancel };

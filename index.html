@@ -578,10 +578,11 @@ async function openAudio(captureOnly=false){
   try{
     if(NATIVE){
       if(!window.PianoAudio)throw Error('Passerelle Android indisponible.');
+      const previousUSB=$('usbIn').value;
       $('usbIn').replaceChildren(new Option('Choisir une entrée',''));
       for(const d of window.PianoAudio.inputs())$('usbIn').add(new Option(d.label,d.id));
       await outputs();
-      const pick=window.PianoAudio.pickInput($('usbIn').value);
+      const pick=window.PianoAudio.pickInput(previousUSB);
       if(!pick){$('advanced').open=true;throw Error('Entrée USB du piano non identifiée ou ambiguë. Branche le câble USB du CLP-825 et choisis une entrée USB identifiée dans Connexion avancée.');}
       $('usbIn').value=pick;
       acoustic.setMode('natural');
@@ -912,7 +913,7 @@ async function capturePiano(events){
   if(NATIVE){
     if(!id)throw Error('Reconnecte le piano puis active Capture audio USB avant de rendre la prise.');
     if(events.length>60000)throw Error('Trop d’événements pour le rendu.');
-    const job=window.PianoCapture(events,out,{nativeTake,voice:yamahaVoice,settings:nativeSettings});
+    const job=window.PianoCapture(events,out,{nativeTake,voice:yamahaVoice,settings:nativeSettings,inputId:id,outputId:$('sink').value});
     captureCancel=job.cancel;
     try{return await job.promise;}finally{captureCancel=null;update();}
   }
@@ -1095,7 +1096,7 @@ function update(){
   $('fx').textContent=acoustic.enabled?'Couper les FX audio':acoustic.active?'Activer les FX audio':'Préparer les FX audio';
   $('fxPanel').hidden=!native.active&&!acoustic.active&&!takeIsDemo;
   $('fxMeters').hidden=!acoustic.active;
-  $('fxRoute').textContent=acoustic.active?'Sortie : '+(acoustic.outputLabel||'système')+(acoustic.enabled?' · retour actif':' · retour coupé'):'Réglage utilisé lors du rendu ou après activation des FX.';
+  $('fxRoute').textContent=acoustic.active?(NATIVE?'Entrée : '+(acoustic.inputLabel||'USB')+' · ':'')+'Sortie : '+(acoustic.outputLabel||'système')+(acoustic.enabled?' · retour actif':' · retour coupé'):'Réglage utilisé lors du rendu ou après activation des FX.';
   $('sink').disabled=blocked||!canRouteAudio();
   $('chooseSink').hidden=!canRouteAudio()||!navigator.mediaDevices?.selectAudioOutput;
   $('chooseSink').disabled=blocked;
@@ -1201,6 +1202,7 @@ async function findAndroidApk(){
   if(!response.ok)return '';
   const releases=await response.json();
   for(const release of Array.isArray(releases)?releases:[]){
+    if(release.tag_name==='android-native-beta')continue;
     const asset=(release.assets||[]).find(a=>/\.apk$/i.test(a.name));
     if(asset){
       try{localStorage.setItem('apk',JSON.stringify({url:asset.browser_download_url,at:Date.now()}));}catch{}

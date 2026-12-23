@@ -44,6 +44,9 @@ class LiveChain(sampleRate: Int, private val mechanics: Mechanics) {
     @Volatile private var params = Macros.Params()
     @Volatile var enabled = false
     @Volatile var probing = false
+    @Volatile var measuring = false
+    private val probeStereo = FloatArray(2)
+    private val extra = FloatArray(2)
 
     fun configure(next: Macros.Params) {
         val previous = params
@@ -75,7 +78,13 @@ class LiveChain(sampleRate: Int, private val mechanics: Mechanics) {
 
     /** Wet-only, exactly like the PWA: the direct sound stays acoustic, never re-injected. */
     fun process(left: Float, right: Float): FloatArray {
-        guard.feed(left, right)
+        if (measuring) guard.feed(left, right)
+        if (probing) {
+            val tone = guard.probe()
+            probeStereo[0] = tone; probeStereo[1] = tone
+            return probeStereo
+        }
+        if (!enabled) return SILENCE
         val wet = reverb.process(left, right)
         val gain = params.wetGain
         var l = wet[0] * gain
@@ -89,17 +98,11 @@ class LiveChain(sampleRate: Int, private val mechanics: Mechanics) {
         r = presenceR.process(r)
         l = airL.process(l)
         r = airR.process(r)
-        val extra = floatArrayOf(0f, 0f)
+        extra.fill(0f)
         mechanics.render(extra)
         val bed = ambience.process()
         l += extra[0] + bed[0]
         r += extra[1] + bed[1]
-        if (probing) {
-            val probe = guard.probe()
-            l += probe
-            r += probe
-        }
-        if (!enabled) return SILENCE
         val limited = limiter.process(l, r)
         return limited
     }
@@ -157,7 +160,7 @@ class Engine(private val context: Context, private val emit: (String) -> Unit) {
     private var track: AudioTrack? = null
     private var captureThread: Thread? = null
     private var renderThread: Thread? = null
-    private val ring = FloatRing(96_000)
+    private val ring = FloatRing(4096)
 
     @Volatile private var running = false
     @Volatile private var desiredInput: AudioDevice? = null
@@ -199,13 +202,17 @@ class Engine(private val context: Context, private val emit: (String) -> Unit) {
     fun inputs(): List<AudioDevice> = AudioDevices.inputs(context)
     fun outputs(): List<AudioDevice> = AudioDevices.outputs(context)
 
-    fun start(inputId: Int, outputId: Int): StartInfo {
+    @Synchronized fun start(inputId: Int, outputId: Int): StartInfo {
         val input = inputs().firstOrNull { it.id == inputId }
             ?: throw EngineException("Entrée audio choisie introuvable. Rebranche le câble USB du piano.")
         if (!AudioDevices.isPianoCapture(input)) {
             throw EngineException("Cette entrée n'est pas une entrée USB de piano. Le microphone interne reste exclu.")
         }
-        val output = outputs().firstOrNull { it.id == outputId }
+        val availableOutputs = outputs()
+        val output = if (outputId >= 0) availableOutputs.firstOrNull { it.id == outputId }
+            else availableOutputs.filter { it.usb && it.yamaha }.singleOrNull()
+                ?: availableOutputs.filter { it.usb }.singleOrNull()
+        if (output == null) throw EngineException("Choisis explicitement une sortie audio USB du piano.")
         stopInternal(keepDesired = true)
         bank.preload(listOf("rel28", "rel52", "rel76", "pedalD1", "pedalU1"))
         desiredInput = input
@@ -228,14 +235,15 @@ class Engine(private val context: Context, private val emit: (String) -> Unit) {
         }
         val capture = audioRecord ?: throw EngineException("Capture audio impossible : le piano est-il allumé ?")
 
+        record = capture
+        try {
         capture.startRecording()
         if (capture.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
-            capture.release()
             throw EngineException("La capture USB n'a pas démarré. Vérifie le câble USB et le volume du piano.")
         }
+        repeat(30) { if (capture.routedDevice == null) SystemClock.sleep(20) }
         val routed = capture.routedDevice
-        if (routed != null && routed.id != inputId) {
-            capture.release()
+        if (routed?.id != inputId) {
             throw EngineException("Routage audio différent de l'entrée demandée : aucun basculement silencieux.")
         }
         record = capture
@@ -245,17 +253,17 @@ class Engine(private val context: Context, private val emit: (String) -> Unit) {
         chain = live
         pendingParams?.let { live.configure(it) }
 
-        val audioTrack = buildTrack(output, bufferBytes)
-        var outInfo = output
-        if (audioTrack.state != AudioTrack.STATE_INITIALIZED) {
-            audioTrack.release()
-            outInfo = null
-        } else {
-            audioTrack.play()
-            track = audioTrack
-        }
-        desiredOutput = outInfo
-        outputLabel = outInfo?.label ?: "Sortie système"
+        val minTrack = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_FLOAT)
+        if (minTrack <= 0) throw EngineException("Sortie PCM stéréo indisponible.")
+        val audioTrack = buildTrack(output, max(minTrack, 4096))
+        track = audioTrack
+        if (audioTrack.state != AudioTrack.STATE_INITIALIZED) throw EngineException("Sortie audio non initialisée.")
+        audioTrack.play()
+        audioTrack.write(FloatArray(512), 0, 512, AudioTrack.WRITE_NON_BLOCKING)
+        repeat(30) { if (audioTrack.routedDevice == null) SystemClock.sleep(20) }
+        if (audioTrack.routedDevice?.id != output.id) throw EngineException("Sortie audio demandée non confirmée par Android.")
+        val outInfo = output
+        outputLabel = output.label
         rmsDb = -90f; peakDb = -90f; outRmsDb = -90f
         scanDone = false; scanSustained = false; scanReturnDb = -90f; freshSignal = false
         running = true
@@ -268,7 +276,11 @@ class Engine(private val context: Context, private val emit: (String) -> Unit) {
             priority = Thread.MAX_PRIORITY
             start()
         }
-        return StartInfo(input, outInfo, sampleRate, frames, frames * 1000f / sampleRate)
+        return StartInfo(input, outInfo, sampleRate, frames, (capture.bufferSizeInFrames + audioTrack.bufferSizeInFrames) * 1000f / sampleRate)
+        } catch (error: Exception) {
+            stopInternal()
+            throw error
+        }
     }
 
     private fun buildRecord(source: Int, bufferBytes: Int): AudioRecord {
@@ -329,6 +341,7 @@ class Engine(private val context: Context, private val emit: (String) -> Unit) {
                 }
                 continue
             }
+            if (!running || capture.routedDevice?.id != desiredInput?.id) { routeLost(); break }
             var sum = 0.0
             var peak = 0f
             for (i in 0 until read) {
@@ -340,7 +353,7 @@ class Engine(private val context: Context, private val emit: (String) -> Unit) {
             val db = if (rms <= 1e-7f) -90f else (20 * log10(rms.toDouble())).toFloat()
             rmsDb = rmsDb * 0.6f + db * 0.4f
             peakDb = if (peak <= 1e-7f) -90f else (20 * log10(peak.toDouble())).toFloat()
-            if (scanDone && db > -48f) freshSignal = true
+            if (scanDone) freshSignal = true
             recorder?.write(block, read)
             ring.write(block, read)
         }
@@ -352,6 +365,7 @@ class Engine(private val context: Context, private val emit: (String) -> Unit) {
         val input = FloatArray(512)
         val output = FloatArray(512)
         while (running) {
+            if (record?.routedDevice?.id != desiredInput?.id || track?.routedDevice?.id != desiredOutput?.id) { routeLost(); break }
             val frames = ring.read(input, input.size) / 2
             if (frames <= 0) {
                 Thread.sleep(2)
@@ -367,12 +381,25 @@ class Engine(private val context: Context, private val emit: (String) -> Unit) {
             }
             val rms = sqrt(sum / (frames * 2)).toFloat()
             outRmsDb = if (rms <= 1e-7f) -90f else (20 * log10(rms.toDouble())).toFloat()
-            track?.write(output, 0, frames * 2, AudioTrack.WRITE_BLOCKING)
+            if (!running) break
+            val written = track?.write(output, 0, frames * 2, AudioTrack.WRITE_BLOCKING) ?: -1
+            if (written < 0) { routeLost(); break }
         }
     }
 
-    fun stopInternal(keepDesired: Boolean = false) {
+    private fun routeLost() {
+        if (!running) return
         running = false
+        chain?.enabled = false
+        runCatching { track?.pause(); track?.flush() }
+        emit("""{"type":"device","state":"lost","message":"Routage USB interrompu. Reconnecte le piano puis relance la capture."}""")
+    }
+
+    @Synchronized fun stopInternal(keepDesired: Boolean = false) {
+        running = false
+        chain?.enabled = false
+        runCatching { record?.stop() }
+        runCatching { track?.pause(); track?.flush() }
         captureThread?.let { runCatching { it.join(400) } }
         renderThread?.let { runCatching { it.join(400) } }
         captureThread = null
@@ -431,13 +458,15 @@ class Engine(private val context: Context, private val emit: (String) -> Unit) {
 
     fun scan(): Boolean {
         val live = chain ?: throw EngineException("Capture USB non démarrée.")
-        if (scanRunning) return false
+        if (!running || scanRunning) return false
+        live.enabled = false
         scanRunning = true
         scanDone = false
         scanSustained = false
         scanReturnDb = -90f
         freshSignal = false
         live.guard.reset()
+        live.measuring = true
         Thread({
             try {
                 Thread.sleep(150)
@@ -445,6 +474,8 @@ class Engine(private val context: Context, private val emit: (String) -> Unit) {
                 Thread.sleep(260)
                 live.probing = false
                 Thread.sleep(240)
+                live.measuring = false
+                if (chain !== live || !running) return@Thread
                 live.guard.finish(rmsDb)
                 scanReturnDb = live.guard.returnDb
                 scanSustained = live.guard.sustained
@@ -452,7 +483,7 @@ class Engine(private val context: Context, private val emit: (String) -> Unit) {
                 Thread.currentThread().interrupt()
             } finally {
                 scanRunning = false
-                scanDone = true
+                scanDone = chain === live && running
             }
         }, "piano-scan").start()
         return true
@@ -461,7 +492,8 @@ class Engine(private val context: Context, private val emit: (String) -> Unit) {
     fun awaitFreshSignal(timeoutMs: Long = 4_000): Boolean {
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
         while (SystemClock.elapsedRealtime() < deadline) {
-            if (freshSignal && rmsDb > -48f) return true
+            if (!running) return false
+            if (freshSignal) return true
             try {
                 Thread.sleep(60)
             } catch (_: InterruptedException) {
@@ -474,7 +506,7 @@ class Engine(private val context: Context, private val emit: (String) -> Unit) {
 
     fun enable(): Boolean {
         val live = chain ?: return false
-        if (!scanDone || scanSustained || !freshSignal) return false
+        if (!running || !scanDone || scanSustained || !freshSignal) return false
         live.enabled = true
         return true
     }
@@ -499,14 +531,17 @@ class Engine(private val context: Context, private val emit: (String) -> Unit) {
     fun stopRecording(): String? = finishRecordingInternal()?.absolutePath
 
     fun startCapture(maxMillis: Long): Boolean {
+        captureTimer?.interrupt()
         if (!startRecording()) return false
+        val owner = recorder
         captureTimer = Thread({
             try {
                 Thread.sleep(maxMillis.coerceIn(1_000, 320_000))
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
+                return@Thread
             }
-            finishRecordingInternal()
+            if (recorder === owner) finishRecordingInternal()
         }, "piano-capture-timer").apply { start() }
         return true
     }
@@ -522,25 +557,11 @@ class Engine(private val context: Context, private val emit: (String) -> Unit) {
     }
 
     private fun onDevicesChanged() {
-        if (running) {
-            val active = desiredInput
-            if (active != null && inputs().none { it.id == active.id }) {
-                stopInternal(keepDesired = true)
-                emit("""{"type":"device","state":"lost","message":"Câble USB débranché. Rebranche-le : la capture repart seule."}""")
-            }
-            return
-        }
-        val wanted = desiredInput ?: return
-        val candidate = inputs().firstOrNull { it.id == wanted.id }
-            ?: inputs().firstOrNull { it.label == wanted.label }
-            ?: inputs().firstOrNull { it.yamaha && it.usb }
-            ?: return
-        try {
-            val info = start(candidate.id, desiredOutput?.id ?: 0)
-            emit("""{"type":"device","state":"restored","input":"${info.input.label}"}""")
-        } catch (error: Exception) {
-            emit("""{"type":"device","state":"pending","message":"${error.message ?: "Reconnexion en attente"}"}""")
-        }
+        if (!running) return
+        val input = desiredInput
+        val output = desiredOutput
+        if (input == null || output == null || inputs().none { it.id == input.id } || outputs().none { it.id == output.id }) routeLost()
+        // Explicit reconnection required; never announce "restored" without a new scan.
     }
 
     fun meterJson(): String =

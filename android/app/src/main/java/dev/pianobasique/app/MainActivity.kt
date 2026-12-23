@@ -69,8 +69,14 @@ class MainActivity : Activity() {
         }
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         webView.webViewClient = object : WebViewClient() {
+            private fun trusted(request: WebResourceRequest): Boolean =
+                request.url.scheme == "https" && request.url.host == "appassets.androidplatform.net"
+
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = !trusted(request)
+
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-                assets.shouldInterceptRequest(request.url)
+                if (trusted(request)) assets.shouldInterceptRequest(request.url)
+                else WebResourceResponse("text/plain", "UTF-8", java.io.ByteArrayInputStream(ByteArray(0)))
         }
         webView.webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(message: ConsoleMessage): Boolean {

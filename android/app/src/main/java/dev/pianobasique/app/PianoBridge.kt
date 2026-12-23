@@ -64,6 +64,9 @@ class PianoBridge(
     fun midiPanic() = midi.panic()
 
     @JavascriptInterface
+    fun midiClear() = midi.clear()
+
+    @JavascriptInterface
     fun start(inputId: String, outputId: String): String {
         val info = engine.start(inputId.toIntOrNull() ?: -1, outputId.toIntOrNull() ?: -1)
         return JSONObject()

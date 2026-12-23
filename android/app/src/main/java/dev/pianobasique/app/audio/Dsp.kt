@@ -273,6 +273,7 @@ class Ambience(sampleRate: Int) {
 class FeedbackGuard(sampleRate: Int) {
     private val window = sampleRate / 20
     private var phase = 0.0
+    private var probePhase = 0.0
     private val step = 2.0 * PI * PROBE_HZ / sampleRate
     private var samples = 0
     private var accRe = 0.0
@@ -288,15 +289,15 @@ class FeedbackGuard(sampleRate: Int) {
         private set
 
     fun reset() {
-        phase = 0.0; samples = 0; accRe = 0.0; accIm = 0.0; consecutive = 0
+        phase = 0.0; probePhase = 0.0; samples = 0; accRe = 0.0; accIm = 0.0; consecutive = 0
         returnDb = -90f; sustained = false; done = false
     }
 
     /** Probe tone, low level so the player hears a brief blip, not a note. */
     fun probe(): Float {
-        val value = (sin(phase) * 0.12).toFloat()
-        phase += step
-        if (phase > 2 * PI) phase -= 2 * PI
+        val value = (sin(probePhase) * 0.025).toFloat()
+        probePhase += step
+        if (probePhase > 2 * PI) probePhase -= 2 * PI
         return value
     }
 
@@ -311,10 +312,10 @@ class FeedbackGuard(sampleRate: Int) {
         if (samples < window) return
         val magnitude = sqrt(accRe * accRe + accIm * accIm) / samples * 2.0
         val db = if (magnitude <= 1e-9) -90f else (20 * kotlin.math.log10(magnitude)).toFloat()
-        returnDb = db
+        returnDb = maxOf(returnDb, db)
         val threshold = maxOf(floor + 10f, -52f)
         consecutive = if (db > threshold) consecutive + 1 else 0
-        sustained = consecutive >= 3
+        sustained = sustained || consecutive >= 3
         accRe = 0.0; accIm = 0.0; samples = 0
     }
 
