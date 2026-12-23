@@ -1,4 +1,4 @@
-const CACHE='pianobasique-o-v21';
+const CACHE='pianobasique-o-v22';
 const ASSETS=['./index.html','./macros.js','./master-live.js','./demo-piano.js','./matter.js','./spatial.js','./live-pcm.js','./manifest.webmanifest','./icon.svg','./mechanics/SOURCES.md',...['rel28','rel52','rel76','pedalD1','pedalU1'].map(n=>'./mechanics/'+n+'.ogg'),...[24,36,48,60,72,84,96,108].map(n=>'./demo-samples/'+n+'.ogg')];
 self.addEventListener('install',e=>e.waitUntil((async()=>{
   const cache=await caches.open(CACHE);
