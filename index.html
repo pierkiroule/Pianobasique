@@ -146,7 +146,7 @@ footer{font-size:11px;color:#77857d;line-height:1.5}
 <p id="error" role="alert"></p>
 <button id="pwaRefresh" type="button" class="chip" hidden>Actualiser l’application</button>
 <p id="pwaState" class="status" role="status" hidden></p>
-<footer>V21 · Tout reste local. Le son vient du piano physique. En mode Yamaha, voix et feutre sont pilotés par MIDI. Aucun VSTi en jeu live. <a href="./mechanics/SOURCES.md">Crédits des mécaniques</a>.</footer>
+<footer>V22 · Tout reste local. Le son vient du piano physique. En mode Yamaha, voix et feutre sont pilotés par MIDI. Aucun VSTi en jeu live. <a href="./mechanics/SOURCES.md">Crédits des mécaniques</a>.</footer>
 </main>
 <script type="module">
 import {MasterLive,TextureLive,makeImpulse,resumeAudio} from './master-live.js';
@@ -582,7 +582,7 @@ async function openAudio(captureOnly=false){
       const permission=await navigator.mediaDevices.getUserMedia({audio:true});
       try{devices=await navigator.mediaDevices.enumerateDevices();}finally{permission.getTracks().forEach(t=>t.stop());}
     }
-    const inputs=devices.filter(d=>d.kind==='audioinput'&&d.deviceId&&d.deviceId!=='default'&&d.deviceId!=='communications');
+    const inputs=devices.filter(d=>d.kind==='audioinput'&&d.deviceId&&d.deviceId!=='default'&&d.deviceId!=='communications'&&/yamaha|clavinova|clp|piano|usb/i.test(d.label));
     const previousUSB=$('usbIn').value;
     $('usbIn').replaceChildren(new Option('Choisir une entrée',''));
     for(const d of inputs)$('usbIn').add(new Option(d.label||'Entrée audio',d.deviceId));
@@ -590,7 +590,7 @@ async function openAudio(captureOnly=false){
     const usb=inputs.filter(d=>/usb/i.test(d.label));
     $('usbIn').value=inputs.some(d=>d.deviceId===previousUSB)?previousUSB:yamaha.length===1?yamaha[0].deviceId:usb.length===1?usb[0].deviceId:'';
     await outputs();
-    if(!$('usbIn').value){$('advanced').open=true;throw Error('Entrée USB du piano ambiguë. Choisis-la dans Connexion avancée.');}
+    if(!$('usbIn').value){$('advanced').open=true;throw Error('Entrée USB du piano non identifiée ou ambiguë. Vérifie le câble USB et choisis une entrée USB identifiée dans Connexion avancée.');}
     acoustic.setMode('natural');
     if(document.hidden)throw Error('Ouverture USB interrompue.');
     await acoustic.open($('usbIn').value,$('sink').value,context);
