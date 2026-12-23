@@ -144,7 +144,9 @@ footer{font-size:11px;color:#77857d;line-height:1.5}
 </details>
 
 <p id="error" role="alert"></p>
-<footer>V20 · Tout reste local. Le son vient du piano physique. En mode Yamaha, voix et feutre sont pilotés par MIDI. Aucun VSTi en jeu live. <a href="./mechanics/SOURCES.md">Crédits des mécaniques</a>.</footer>
+<button id="pwaRefresh" type="button" class="chip" hidden>Actualiser l’application</button>
+<p id="pwaState" class="status" role="status" hidden></p>
+<footer>V21 · Tout reste local. Le son vient du piano physique. En mode Yamaha, voix et feutre sont pilotés par MIDI. Aucun VSTi en jeu live. <a href="./mechanics/SOURCES.md">Crédits des mécaniques</a>.</footer>
 </main>
 <script type="module">
 import {MasterLive,TextureLive,makeImpulse,resumeAudio} from './master-live.js';
@@ -1091,6 +1093,7 @@ function update(){
   $('clock').textContent=durationText(rec?performance.now()-started:duration);
   const count=take.filter(on).length;
   $('count').textContent=count+' note'+(count>1?'s':'');
+  $('pwaRefresh').disabled=rec||busy||connecting||openingUSB||finishingPCM||acoustic.scanning||native.active||native.needsLocalOn;
   $('status').textContent=connecting?'Recherche du piano MIDI…':native.active?'Yamaha live · '+(native.voice==='cfx'?'CFX Grand':'Bösendorfer')+(acoustic.active?(acoustic.enabled?' · USB + FX':' · capture USB'):' · MIDI seul'):native.needsLocalOn?'Local Control à rétablir':acoustic.active?(acoustic.enabled?'Piano connecté · effets actifs':'Piano connecté · audio prêt'):input?'MIDI connecté · audio à connecter':'Branche le câble USB, puis touche Connecter mon piano.';
   for(const m of MACROS)$(m.id+'H').textContent=native.active&&!['felt','touch','intensity'].includes(m.id)?m.hint+(acoustic.enabled?' · retour FX actif':' · rendu seulement (FX coupés)'):m.hint;
   paintMacros();paintOrbLabel();orbDirty=true;kickOrb();
@@ -1161,6 +1164,40 @@ window.addEventListener('pagehide',()=>{
   if(rec)stopRecord();
 });
 applyMacros(DEFAULT_MACROS);update();void restore();void outputs().then(update).catch(()=>{});
-if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(e=>console.warn('PWA',e));
+if('serviceWorker' in navigator){
+  const sw=navigator.serviceWorker;
+  const refresh=$('pwaRefresh'),state=$('pwaState');
+  refresh.hidden=false;
+  let previous=sw.controller;
+  sw.addEventListener('controllerchange',()=>{
+    if(previous){
+      state.hidden=false;state.textContent='Nouvelle version prête. Actualise après avoir terminé ta session.';
+      refresh.textContent='Appliquer la mise à jour';
+    }
+    previous=sw.controller;
+  });
+  const registration=sw.register('./sw.js',{updateViaCache:'none'});
+  registration.then(r=>r.update()).catch(e=>console.warn('PWA',e));
+  refresh.onclick=async()=>{
+    if(refresh.disabled)return;
+    state.hidden=false;state.textContent='Recherche de mise à jour…';
+    try{
+      const r=await registration;
+      await r.update();
+      // Un worker peut encore installer ses fichiers après update().
+      const worker=r.installing||r.waiting;
+      if(worker&&worker.state!=='activated'){
+        await new Promise(resolve=>{
+          const done=()=>{clearTimeout(timer);worker.removeEventListener('statechange',changed);resolve();};
+          const changed=()=>{if(['activated','redundant'].includes(worker.state))done();};
+          const timer=setTimeout(done,15000);
+          worker.addEventListener('statechange',changed);changed();
+        });
+      }
+      if(refresh.disabled){state.textContent='Mise à jour prête. Termine ta session puis actualise.';return;}
+      location.reload();
+    }catch(e){state.textContent='Mise à jour indisponible : '+e.message;}
+  };
+}
 </script></body></html>
 

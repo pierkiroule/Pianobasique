@@ -32,10 +32,50 @@ assert.match(html,/demoAcoustics\(source,events,\{space:'natural',params/,'Trait
 const sw=readFileSync(new URL('../sw.js',import.meta.url),'utf8');
 assert.match(sw,/demo-samples/);
 assert.match(sw,/macros\.js/);
-assert.match(sw,/pianobasique-o-v20/,'Cache PWA versionné');
+assert.match(sw,/pianobasique-o-v21/,'Cache PWA versionné');
 assert.match(code,/OfflineAudioContext/);
 assert.match(code,/virtualMics/);
 assert.match(code,/dryCut/,'Le feutre agit aussi sur la démo hors ligne');
 assert.ok(!code.includes('requestMIDIAccess')&&!code.includes('getUserMedia'),'Démo isolée du MIDI et de l’USB');
 console.log('Démo autonome : banque Ogg, feutre, zones, cache PWA et traitement complet : OK ('+bytes+' octets)');
 
+
+// Simulate service-worker installation/activation with an old cache still present.
+const {runInNewContext}=await import('node:vm');
+const scope='https://example.test/Pianobasique/';
+function simulateWorker(version){
+  const handlers={},deleted=[],requests=[],messages=[];
+  const old='pianobasique-o-v19',current='pianobasique-o-v21';
+  const currentCache={
+    async addAll(items){requests.push(...items);},
+    async match(key){
+      if(key==='./index.html')return {text:async()=>version+' · Tout reste local'};
+      return null;
+    }
+  };
+  const ctx={
+    self:{registration:{scope},addEventListener:(name,fn)=>handlers[name]=fn,
+      skipWaiting:async()=>messages.push('skipWaiting'),clients:{claim:async()=>messages.push('claim')}},
+    caches:{open:async name=>{assert.equal(name,current);return currentCache;},keys:async()=>[old,current,'other-app'],delete:async key=>deleted.push(key)},
+    URL,Request,fetch:async()=>({network:true})
+  };
+  runInNewContext(sw,ctx);
+  const event=async name=>{let done;handlers[name]({waitUntil:p=>{done=p;}});return done;};
+  return {event,handlers,requests,messages,deleted};
+}
+const fresh=simulateWorker('V21');
+await fresh.event('install');
+assert.ok(fresh.requests.length>10&&fresh.requests.every(r=>r.cache==='reload'));
+assert.deepEqual(fresh.messages,['skipWaiting']);
+await fresh.event('activate');
+assert.deepEqual(fresh.deleted,['pianobasique-o-v19']);
+let response;
+fresh.handlers.fetch({request:{url:scope+'?v=99',method:'GET',mode:'navigate'},respondWith:p=>{response=p;}});
+assert.match(await (await response).text(),/^V21/);
+fresh.handlers.fetch({request:{url:scope+'mechanics/SOURCES.md',method:'GET',mode:'navigate'},respondWith:p=>{response=p;}});
+assert.equal((await response).network,true,'Non-app navigation is not replaced with the index');
+const stale=simulateWorker('V19');
+await assert.rejects(stale.event('install'),/Version HTML non concordante/);
+assert.equal(stale.messages.length,0,'Never activate a stale HTML snapshot');
+assert.match(html,/updateViaCache:'none'/);
+console.log('PWA : préchargement frais, version vérifiée, activation, isolation des caches et navigation hors ligne : OK');
