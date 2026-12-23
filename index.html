@@ -144,7 +144,7 @@ footer{font-size:11px;color:#77857d;line-height:1.5}
 </details>
 
 <p id="error" role="alert"></p>
-<footer>V19 · Tout reste local. Le son vient du piano physique. En mode Yamaha, voix et feutre sont pilotés par MIDI. Aucun VSTi en jeu live. <a href="./mechanics/SOURCES.md">Crédits des mécaniques</a>.</footer>
+<footer>V20 · Tout reste local. Le son vient du piano physique. En mode Yamaha, voix et feutre sont pilotés par MIDI. Aucun VSTi en jeu live. <a href="./mechanics/SOURCES.md">Crédits des mécaniques</a>.</footer>
 </main>
 <script type="module">
 import {MasterLive,TextureLive,makeImpulse,resumeAudio} from './master-live.js';
@@ -403,8 +403,15 @@ function orbLoop(now){
 function kickOrb(){if(!orbRaf){activeUntil=performance.now()+1600;orbRaf=requestAnimationFrame(orbLoop);}}
 
 // ---------- MIDI ----------
+let listeningInput=null;
 function connectedPorts(items){
-  return [...items.values()].filter(p=>p.state==='connected');
+  const list=[];
+  // Utiliser directement le maplike Web MIDI, sans réutiliser son itérateur.
+  items.forEach(p=>{if(p.state==='connected')list.push(p);});
+  return list;
+}
+function selectedMidiPort(items,id){
+  return connectedPorts(items).find(p=>p.id===id)||null;
 }
 function isYamaha(p){
   return !!p&&/yamaha|clavinova|clp/i.test((p.name||'')+' '+(p.manufacturer||''));
@@ -418,7 +425,7 @@ function pickPort(items){
 function fillSelect(id,items){
   const el=$(id),prev=el.value;
   el.replaceChildren(new Option('Choisir un port',''));
-  for(const p of items.values())if(p.state==='connected')el.add(new Option(p.name||p.id,p.id));
+  for(const p of connectedPorts(items))el.add(new Option(p.name||p.id,p.id));
   const values=[...el.options].slice(1).map(o=>o.value);
   el.value=values.includes(prev)?prev:pickPort(items);
 }
@@ -432,12 +439,19 @@ function ports(){
   bindInput();
   if(rec&&(!input||input.state!=='connected'))stopRecord();
 }
-function bindInput(){
-  const next=midi?.inputs.get($('midiIn').value)||null;
-  if(input!==next){
-    if(input)input.onmidimessage=null;
-    input=next;
-    if(input)input.onmidimessage=receive;
+function bindInput(attach=!connecting){
+  const next=midi?selectedMidiPort(midi.inputs,$('midiIn').value):null;
+  if(listeningInput&&(listeningInput!==next)){
+    if(listeningInput.removeEventListener)listeningInput.removeEventListener('midimessage',receive);
+    else listeningInput.onmidimessage=null;
+    listeningInput=null;
+  }
+  input=next;
+  // Pendant la connexion, attendre open() avant l'abonnement aux messages.
+  if(attach&&input&&listeningInput!==input){
+    if(input.addEventListener)input.addEventListener('midimessage',receive);
+    else input.onmidimessage=receive;
+    listeningInput=input;
   }
   update();
 }
@@ -454,7 +468,7 @@ async function refreshMidi(){
   const access=await navigator.requestMIDIAccess({sysex:false});
   if(midi&&midi!==access)midi.onstatechange=null;
   midi=access;
-  midi.onstatechange=()=>{if(midi===access)ports();};
+  midi.onstatechange=()=>{if(midi===access)try{ports();}catch(e){error(Error('Actualisation des ports MIDI : '+e.message));console.warn(e);}};
   return access;
 }
 function midiPortError(needOutput){
@@ -488,31 +502,42 @@ $('connect').onclick=async()=>{
   clearError();
   if(busy||rec||openingUSB||connecting)return;
   connecting=true;update();
+  let phase='Accès MIDI';
   try{
     if(!navigator.requestMIDIAccess)throw Error('Web MIDI indisponible. Utilise Chrome ou Edge en HTTPS.');
     if(native.active)return;
     const needOutput=$('nativeMode').value==='native';
     let access;
     try{access=await refreshMidi();}
-    catch(e){throw Error('Accès MIDI impossible ('+(e.name||'erreur')+'). Vérifie les autorisations MIDI du site dans Chrome, puis réessaie.');}
+    catch(e){throw Error((e.name||'Erreur')+' : '+(e.message||'')+'. Vérifie les autorisations MIDI du site dans Chrome.');}
     $('hint').textContent='Recherche du Clavinova USB…';
+    phase='Détection des ports MIDI';
     await waitForMidiPorts(access,needOutput);
     ports();
-    if(!input||needOutput&&!midi.outputs.get($('midiOut').value))throw midiPortError(needOutput);
+    if(!input||needOutput&&!selectedMidiPort(midi.outputs,$('midiOut').value))throw midiPortError(needOutput);
     if(needOutput){
-      const inPort=input,out=midi.outputs.get($('midiOut').value);
+      const inPort=input,out=selectedMidiPort(midi.outputs,$('midiOut').value);
       if(!isYamaha(out)||!isYamaha(inPort)){
         $('advanced').open=true;
         throw Error('Ports détectés : '+(inPort.name||inPort.id)+' / '+(out.name||out.id)+'. Sélectionne les ports Yamaha/Clavinova dans Connexion avancée ou utilise le mode USB.');
       }
+      phase='Restauration du clavier';
       if(native.needsLocalOn){
         if(native.output?.id!==out.id)throw Error('Reconnecte le même port Yamaha pour rétablir Local Control.');
         native.output=out;
         if(!stopNative())throw Error('Local Control non rétabli.');
       }
+      phase='Fermeture de la capture audio';
       await shutdownAcoustic();
-      await inPort.open();await out.open();
+      phase='Ouverture MIDI entrée';
+      if(inPort.connection!=='open')await inPort.open();
+      phase='Ouverture MIDI sortie';
+      if(out.connection!=='open')await out.open();
       if(document.hidden||input!==inPort||inPort.state!=='connected'||out.state!=='connected')throw Error('Connexion MIDI interrompue.');
+      phase='Abonnement MIDI';
+      bindInput(true);
+      if(input!==inPort||selectedMidiPort(midi.outputs,$('midiOut').value)!==out)throw Error('Les ports MIDI ont changé pendant la connexion. Réessaie.');
+      phase='Initialisation du Yamaha';
       $('player').pause();
       const c=nativeConfig();
       native.start(out,c.voice,c.source,c.channel,c.params);creative.configure(creativeOptions());
@@ -520,10 +545,20 @@ $('connect').onclick=async()=>{
       try{await ensureAmbienceRoute();}catch(e){ambienceNotice=e.message;}
       update();
     }else{
+      phase='Ouverture MIDI entrée';
+      if(input.connection!=='open')await input.open();
+      phase='Abonnement MIDI';
+      bindInput(true);
+      phase='Capture audio USB';
       if(!stopNative())throw Error('Rétablis Local Control avant le mode USB.');
       if(!acoustic.active)await openAudio();
     }
-  }catch(e){error(e);}
+  }catch(e){
+    if(native.active)stopNative();
+    console.warn('Connexion MIDI · '+phase,e);
+    error(Error(phase+' : '+(e.message||String(e))));
+    $('hint').textContent='Connexion interrompue · étape : '+phase;
+  }
   finally{connecting=false;update();}
 };
 $('nativeOff').onclick=()=>{if(rec)stopRecord();const ok=stopNative();void shutdownAcoustic();if(ok)$('hint').textContent='Local Control ON envoyé. Clavier autonome.';update();};
@@ -1017,7 +1052,7 @@ function update(){
   $('nativeSource').disabled||=native.active;
   $('nativeChannel').disabled||=native.active;
   $('demo').disabled=ambienceLoading||busy||rec||openingUSB||finishingPCM||connecting;
-  $('record').disabled=ambienceLoading||rec||busy||!input||openingUSB||finishingPCM||connecting||testingOutput||textures.opening||native.needsLocalOn&&!native.active;
+  $('record').disabled=ambienceLoading||rec||busy||!listeningInput||openingUSB||finishingPCM||connecting||testingOutput||textures.opening||native.needsLocalOn&&!native.active;
   $('stop').disabled=!rec;
   const blocked=ambienceLoading||rec||busy||openingUSB||finishingPCM||connecting||acoustic.scanning||testingOutput||textures.opening;
   $('listen').disabled=blocked||!hasTake;
