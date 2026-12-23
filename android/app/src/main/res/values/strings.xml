@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PianoBasique O•°</string>
+    <string name="permission_audio">PianoBasique a besoin du droit d\'enregistrer l\'audio pour capter le piano par USB. Aucun microphone interne n\'est utilisé.</string>
+    <string name="permission_refused">Sans droit d\'enregistrement audio, la capture USB du piano reste désactivée. La voix du piano n\'est jamais modifiée.</string>
+</resources>

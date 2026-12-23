@@ -2,6 +2,20 @@
 
 PWA pour le CLP-825 : le moteur sonore Yamaha produit le piano physique. Aucun VSTi en jeu live. Démo autonome disponible pour essayer l'application sans câble.
 
+## Deux éditions, une seule interface
+
+| | Web (PWA) | Android (APK) |
+|---|---|---|
+| Interface | `index.html` et ses modules | les mêmes fichiers, embarqués dans l'APK |
+| MIDI | Web MIDI du navigateur | API MIDI Android, même logique Yamaha |
+| Audio | WebAudio dans la page | moteur Kotlin (`AudioRecord` + `AudioTrack`), pas de WebView pour le son |
+| URL | https://pierkiroule.github.io/Pianobasique/ | releases GitHub (`android-latest`) |
+
+La version Web reste déployée telle quelle par GitHub Pages. Rien ne change dans l'interface :
+mêmes réglages, mêmes macros, même flux de test anti-boucle. Le bouton **Télécharger
+l'application Android** apparaît dans le pied de page uniquement quand une release contient un
+APK. Voir [android/README.md](android/README.md) pour la compilation et l'installation.
+
 ## Jouer
 
 1. Connecter le piano USB MIDI, puis choisir Bösendorfer (défaut) ou CFX Grand.
@@ -27,7 +41,8 @@ Banque 108/6 Bösendorfer ou 108/0 CFX, programme 1 (octet 0). CC122 Local OFF, 
 Cinq échantillons Ogg mono de mécaniques réelles Salamander Grand Piano, CC BY 3.0 : [crédits](mechanics/SOURCES.md). Aucun bruit procédural d'attaque superposé.
 
 ```
-node tests/macros.test.mjs && node tests/midi.test.mjs && node tests/live.test.mjs && node tests/spatial.test.mjs && node tests/demo.test.mjs && node tests/matter.test.mjs
+node tests/macros.test.mjs && node tests/midi.test.mjs && node tests/live.test.mjs && node tests/spatial.test.mjs && node tests/demo.test.mjs && node tests/matter.test.mjs && node tests/native.test.mjs && node tests/android.test.mjs
+gradle -p android :app:testDebugUnitTest
 ```
 
 Tests logiciels du graphe, du MIDI, des diagnostics et des formats. Le comportement USB, la latence, l'anti-larsen et la qualité sonore doivent être confirmés sur le vrai clavier. GitHub Pages depuis main, cache PWA v11 ; anciennes prises MIDI compatibles.
@@ -89,3 +104,28 @@ Rétablit les wrappers des temporisateurs du moteur de particules pour éviter l
 ## V21 — Mise à jour PWA fiable
 
 Le worker précharge la nouvelle version sans réutiliser le cache HTTP, vérifie la version HTML, active immédiatement le cache complet et ne sert que son propre cache. L'application propose une actualisation explicite sans interrompre une prise ou un piano piloté. Les enregistrements IndexedDB sont conservés. Le mode hors connexion est conservé. Une ancienne page déjà ouverte doit être rechargée une fois après activation du worker.
+
+## V23 — édition Android native
+
+- Même interface, même code Web : l'APK embarque `index.html` et ses modules au moment de la compilation,
+  avec `native-bridge.js` qui remplace seulement les transports. Aucun écran n'est redessiné.
+- Le moteur audio est natif : `AudioRecord` (48 kHz, flottant, stéréo) sur l'entrée USB du piano,
+  `AudioTrack` en mode basse latence vers la sortie choisie, filtre/réverbération/limiteur en Kotlin.
+  La WebView n'intervient jamais dans le chemin du son.
+- Rien n'est renvoyé en direct : seul le bus wet (réverbération, mécaniques réelles, textures) sort.
+  Comme sur le Web, la sortie reste muette jusqu'au test anti-boucle.
+- **La voix du piano n'est jamais modifiée par le moteur.** Le choix Bösendorfer / CFX reste celui de
+  la vue, transmis tel quel par MIDI, comme dans la PWA.
+- Sélection d'entrée : uniquement une entrée USB identifiée. Le microphone interne est refusé, et
+  plusieurs entrées USB candidates ne sont jamais départagées en silence : l'application demande
+  de choisir dans Connexion avancée.
+- Anti-larsen : sonde 997 Hz de 260 ms puis mesure par Goertzel. Trois fenêtres consécutives
+  seulement déclenchent une coupure ; un simple pic musical ne coupe plus le retour.
+  La sortie est un limiteur transparent qui n'agit qu'au-dessus de -3 dBFS, plafond -0,7 dBFS.
+- Débranchement USB : la capture s'arrête, la vue l'affiche, et la capture repart seule au rebranchement.
+- Le rendu hors ligne d'une prise réutilise la même règle que sur le Web : rejeu MIDI par le piano,
+  capture du retour USB en WAV flottant 32 bits, puis décodage pour l'export partagé.
+
+Limites assumées : cette édition n'a pas encore été validée sur un CLP-825 physique ; l'import de
+texture personnalisée reste réservé à la version Web ; le routage de sortie dépend d'Android et du
+CLP. Miracast, Bluetooth et les interfaces Android Auto ne sont jamais utilisés comme entrée.

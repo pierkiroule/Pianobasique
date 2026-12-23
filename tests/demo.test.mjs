@@ -32,7 +32,7 @@ assert.match(html,/demoAcoustics\(source,events,\{space:'natural',params/,'Trait
 const sw=readFileSync(new URL('../sw.js',import.meta.url),'utf8');
 assert.match(sw,/demo-samples/);
 assert.match(sw,/macros\.js/);
-assert.match(sw,/pianobasique-o-v21/,'Cache PWA versionné');
+assert.match(sw,/pianobasique-o-v23/,'Cache PWA versionné');
 assert.match(code,/OfflineAudioContext/);
 assert.match(code,/virtualMics/);
 assert.match(code,/dryCut/,'Le feutre agit aussi sur la démo hors ligne');
@@ -45,7 +45,7 @@ const {runInNewContext}=await import('node:vm');
 const scope='https://example.test/Pianobasique/';
 function simulateWorker(version){
   const handlers={},deleted=[],requests=[],messages=[];
-  const old='pianobasique-o-v19',current='pianobasique-o-v21';
+  const old='pianobasique-o-v19',current=(sw.match(/CACHE='([^']+)'/)||[])[1];
   const currentCache={
     async addAll(items){requests.push(...items);},
     async match(key){
@@ -63,7 +63,9 @@ function simulateWorker(version){
   const event=async name=>{let done;handlers[name]({waitUntil:p=>{done=p;}});return done;};
   return {event,handlers,requests,messages,deleted};
 }
-const fresh=simulateWorker('V21');
+const current=(sw.match(/CACHE='([^']+)'/)||[])[1];
+const label=current.toUpperCase();
+const fresh=simulateWorker(label);
 await fresh.event('install');
 assert.ok(fresh.requests.length>10&&fresh.requests.every(r=>r.cache==='reload'));
 assert.deepEqual(fresh.messages,['skipWaiting']);
@@ -71,7 +73,7 @@ await fresh.event('activate');
 assert.deepEqual(fresh.deleted,['pianobasique-o-v19']);
 let response;
 fresh.handlers.fetch({request:{url:scope+'?v=99',method:'GET',mode:'navigate'},respondWith:p=>{response=p;}});
-assert.match(await (await response).text(),/^V21/);
+assert.equal(await (await response).text(),label+' · Tout reste local');
 fresh.handlers.fetch({request:{url:scope+'mechanics/SOURCES.md',method:'GET',mode:'navigate'},respondWith:p=>{response=p;}});
 assert.equal((await response).network,true,'Non-app navigation is not replaced with the index');
 const stale=simulateWorker('V19');
